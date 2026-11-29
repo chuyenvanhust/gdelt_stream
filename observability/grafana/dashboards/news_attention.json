@@ -1,0 +1,117 @@
+{
+ "title": "GDELT news attention",
+ "uid": "news_attention",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "refresh": "10s",
+ "panels": [
+  {
+   "id": 1,
+   "title": "Events per 15m by country (top)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT window_start AS time, country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='15m' AND window_start >= now()-INTERVAL 6 HOUR GROUP BY time,country ORDER BY time",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Top rising topics (z-score)",
+   "type": "table",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT country,event_root,event_code,events,z_score,ratio FROM gdelt.bursts FINAL WHERE window_len='15m' AND window_start=(SELECT max(window_start) FROM gdelt.bursts WHERE window_len='15m') ORDER BY z_score DESC LIMIT 20",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Category distribution (1h)",
+   "type": "barchart",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT event_root, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' AND window_start>=now()-INTERVAL 24 HOUR GROUP BY event_root ORDER BY events DESC",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Media attention (mentions/articles)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT window_start AS time, sum(mentions) AS mentions, sum(articles) AS articles FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' GROUP BY time ORDER BY time",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "Geographic concentration (top countries 24h)",
+   "type": "geomap",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='24h' AND window_start>=now()-INTERVAL 2 DAY GROUP BY country ORDER BY events DESC LIMIT 20",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  }
+ ]
+}

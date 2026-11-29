@@ -1,0 +1,13 @@
+# Brief: "compare short, medium, long windows; quantify latency/resource trade-off"
+name: exp2_window_size
+profile: small
+fixed: {replay_rate_eps: 5000}  # TODO(tune): use ~70% of sustainable rate from exp1
+sweep:
+  param: window            # which gold_<w> job is under test (others stopped)
+  values: ["15m", "1h", "24h"]
+extra_sweep:               # optional 2nd axis (state size ~ duration/slide)
+  param: slide_minutes
+  values: [5, 15, 60]
+warmup_s: 120
+measure_s: 600
+metrics: [processed_rps, e2e_p50_ms, e2e_p95_ms, state_rows, state_bytes, trigger_ms_p95, cpu_cores, mem_gb]

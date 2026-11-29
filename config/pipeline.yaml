@@ -1,0 +1,78 @@
+# =====================================================================
+# Central pipeline config. EVERY performance knob lives here.
+#   grep -rn "TODO(tune)" .   -> list of knobs to tune with experiments
+# Override at runtime:  PIPELINE__spark__silver__trigger="5 seconds"
+# or a file:            PIPELINE_OVERRIDES=config/overrides/xxx.yaml
+# =====================================================================
+kafka:
+  bootstrap: gdelt-kafka-kafka-bootstrap.gdelt.svc:9092
+  topics:
+    events:
+      name: gdelt.events.raw
+      partitions: 6          # TODO(tune): >= max total executor cores reading this topic (cannot decrease later)
+      replication: 1         # TODO(decision): 1 (lab) vs 3 (fault-tolerance story); needs >=3 brokers
+    mentions: {name: gdelt.mentions.raw, partitions: 6, replication: 1}   # optional
+  producer:
+    acks: all
+    enable_idempotence: true # needed for no-duplicates-from-producer-retry claim
+    compression: lz4         # TODO(tune): lz4 | zstd | none
+    linger_ms: 50            # TODO(tune): throughput vs latency trade-off
+    batch_size: 131072       # TODO(tune)
+    max_in_flight: 5
+
+ingestion:
+  gdelt_base_url: http://data.gdeltproject.org/gdeltv2
+  kinds: [export]            # export=Events | mentions | gkg
+  live_poll_interval_s: 60
+  download_workers: 8        # TODO(tune)
+  raw_prefix: raw/events     # s3://<bucket>/raw/events/YYYY/MM/DD/<file>.zip  (immutable)
+  replay:
+    speedup: 60              # TODO(tune): 1 = real time; 900 = one 15-min file per second
+    max_rate_eps: 0          # TODO(tune): 0 = unlimited; token bucket cap in events/s
+    start: "2025-01-01T00:00:00Z"   # TODO(decision): historical range for replay
+    end:   "2025-01-07T00:00:00Z"
+
+storage:
+  warehouse: s3a://gdelt/warehouse
+  checkpoint_root: s3a://gdelt/checkpoints
+  target_file_size_mb: 128   # TODO(tune): streaming creates small files -> compaction
+  compaction_interval_min: 60  # TODO(tune)
+
+spark:
+  shuffle_partitions: 12     # TODO(tune): ~2-3x total cores of the job (AQE is NOT active in streaming)
+  state_store: rocksdb       # TODO(tune): rocksdb vs hdfs-backed (memory pressure / GC for 24h window)
+  bronze:
+    trigger: "10 seconds"    # TODO(tune)
+    max_offsets_per_trigger: 200000   # TODO(tune): bounds batch size => latency/throughput
+    min_partitions: 0        # TODO(tune): >partitions spreads Kafka reads across more tasks
+  silver:
+    source: kafka            # TODO(decision): kafka (low latency) | bronze_iceberg (decoupled, +snapshot latency)
+    trigger: "10 seconds"    # TODO(tune)
+    max_offsets_per_trigger: 200000   # TODO(tune)
+    watermark: "30 minutes"  # TODO(tune): dedup state retention; GDELT file granularity = 15 min
+  gold:
+    trigger: "15 seconds"    # TODO(tune)
+    watermark: "30 minutes"  # TODO(tune): finalization delay vs late-data tolerance
+    max_rows_per_micro_batch: 500000  # TODO(tune): Iceberg stream-read bound
+    dims: [country, event_root, event_code]  # TODO(decision): cardinality drives state size (add/remove event_code)
+    iceberg_merge: true      # TODO(decision): MERGE gold into Iceberg each batch (costly) vs ClickHouse-only
+    windows:                 # sliding windows required by brief: 15m / 1h / 24h
+      - {len: "15m", duration: "15 minutes", slide: "5 minutes"}    # TODO(tune): slide cuts state ~ duration/slide x
+      - {len: "1h",  duration: "1 hour",     slide: "15 minutes"}   # TODO(tune)
+      - {len: "24h", duration: "24 hours",   slide: "1 hour"}       # TODO(tune)
+
+burst:
+  baseline_lookback_days: 28  # TODO(decision)
+  z_threshold: 3.0            # TODO(tune): precision/recall of burst alerts
+  min_events: 20              # TODO(tune)
+  slot_minutes: 15            # baseline slot = week position on 15-min grid (672 slots), Monday=0, UTC
+
+clickhouse:
+  database: gdelt
+  jdbc_batch_size: 10000      # TODO(tune)
+  jdbc_num_partitions: 4      # TODO(tune): parallel inserts per micro-batch
+
+observability:
+  listener_enabled: true
+  progress_table: ops_stream_progress
+  latency_table: ops_latency

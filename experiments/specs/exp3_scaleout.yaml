@@ -1,0 +1,11 @@
+# Brief: "run the same stream workload with different worker counts"
+name: exp3_scaleout
+profile: small
+fixed: {replay_rate_eps: 20000}     # TODO(tune): above the 1-worker sustainable rate, else scale-out is invisible
+sweep:
+  param: executors_per_job          # patches jobs.*.executor.instances in the profile
+  values: [1, 2, 4]
+  # also vary kafka partitions? (requires topic recreate) -> TODO(decision)
+warmup_s: 120
+measure_s: 600
+metrics: [processed_rps, speedup, efficiency, kafka_lag_max, e2e_p95_ms, cpu_cores]

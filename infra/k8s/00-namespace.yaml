@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: gdelt}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: gdelt-quota, namespace: gdelt}
+spec:
+  hard:
+    requests.cpu: "16"       # TODO(tune): = cluster.cpu*(1-headroom) of the resource profile
+    requests.memory: 38Gi   # TODO(tune)

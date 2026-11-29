@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark, namespace: gdelt}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: spark-role, namespace: gdelt}
+rules:
+  - {apiGroups: [""], resources: [pods, services, configmaps, persistentvolumeclaims], verbs: ["*"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: spark-rb, namespace: gdelt}
+subjects: [{kind: ServiceAccount, name: spark, namespace: gdelt}]
+roleRef: {kind: Role, name: spark-role, apiGroup: rbac.authorization.k8s.io}

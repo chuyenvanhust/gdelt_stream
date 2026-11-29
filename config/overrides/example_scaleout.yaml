@@ -1,0 +1,3 @@
+# Example override file, used by experiments (PIPELINE_OVERRIDES=...)
+spark:
+  silver: {trigger: "5 seconds"}

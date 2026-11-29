@@ -1,0 +1,13 @@
+# Brief: "terminate a stream worker/consumer; investigate lost/duplicate records, checkpoint restoration, offsets, recovery time"
+name: exp4_failure
+profile: small
+fixed: {replay_rate_eps: 5000}
+scenarios:                         # each = one run; chaos/*.sh
+  - {id: kill_executor_silver, action: kill_executor, target: silver}
+  - {id: kill_executor_gold15, action: kill_executor, target: gold_15m}
+  - {id: kill_driver_silver,   action: kill_driver,   target: silver}      # checkpoint restore path
+  - {id: kill_kafka_broker,    action: kill_kafka,    target: 0}           # needs replication>=2 (TODO(decision))
+  - {id: kill_clickhouse,      action: kill_clickhouse, target: 0}         # sink outage -> retries/backpressure
+inject_at_s: 300
+measure_s: 900
+verify: [no_loss, no_duplicates, gold_matches_batch]

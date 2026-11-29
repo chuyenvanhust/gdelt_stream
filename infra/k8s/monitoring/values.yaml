@@ -1,0 +1,10 @@
+grafana:
+  additionalDataSources:
+    - {name: ClickHouse, type: grafana-clickhouse-datasource, jsonData: {host: clickhouse.gdelt.svc, port: 9000, defaultDatabase: gdelt}}
+  plugins: [grafana-clickhouse-datasource]
+  sidecar: {dashboards: {enabled: true, label: grafana_dashboard}}
+prometheus:
+  prometheusSpec:
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+# TODO(impl): PodMonitor for Spark drivers/executors (port 4040 /metrics/prometheus), Kafka exporter, MinIO

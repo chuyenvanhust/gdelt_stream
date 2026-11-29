@@ -1,0 +1,6 @@
+mode: standalone                  # TODO(decision): distributed (4 drives) to discuss object-store durability
+rootUser: minioadmin              # TODO(impl): use secret
+rootPassword: minioadmin
+persistence: {size: 200Gi}
+resources: {requests: {cpu: 500m, memory: 2Gi}}       # TODO(tune): keep == profile.allocation.minio
+buckets: [{name: gdelt, policy: none, purge: false}]

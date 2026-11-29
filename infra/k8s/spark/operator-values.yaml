@@ -1,0 +1,3 @@
+sparkJobNamespaces: [gdelt]
+webhook: {enable: true}
+# TODO(tune): controller resources

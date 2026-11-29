@@ -1,0 +1,12 @@
+# Brief: "increase replay/input rate; measure records/s, processing rate, Kafka lag, resource use"
+name: exp1_throughput
+profile: small                  # config/resource_profiles/<profile>.yaml
+sweep:                          # one run per value
+  param: replay_rate_eps
+  values: [500, 2000, 5000, 10000, 20000, 50000]   # TODO(tune): find the knee for YOUR hardware
+warmup_s: 120
+measure_s: 600
+reset_state: true               # wipe checkpoints+tables between runs (scripts/reset_state.sh)
+probe_canary: true
+metrics: [input_rps, processed_rps, kafka_lag_max, kafka_lag_slope, e2e_p50_ms, e2e_p95_ms, e2e_p99_ms, cpu_cores, mem_gb]
+sustainable_if: "kafka_lag_slope <= 0"     # falls behind when lag keeps growing

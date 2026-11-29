@@ -1,0 +1,13 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: replay-producer, namespace: gdelt}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: replay
+          image: gdelt/python:dev
+          command: [python, -m, ingestion.replay_producer, --speedup, "60"]   # TODO(tune)
+          envFrom: [{secretRef: {name: gdelt-secrets}}]
+          resources: {requests: {cpu: 500m, memory: 1Gi}}   # keep == profile.allocation.replay_producer

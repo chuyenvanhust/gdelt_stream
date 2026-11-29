@@ -1,0 +1,15 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: serving-api, namespace: gdelt}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: serving-api}}
+  template:
+    metadata: {labels: {app: serving-api}}
+    spec:
+      containers:
+        - name: api
+          image: gdelt/python:dev
+          command: [uvicorn, serving.api.main:app, --host, 0.0.0.0, --port, "8000"]
+          envFrom: [{secretRef: {name: gdelt-secrets}}]
+          resources: {requests: {cpu: 250m, memory: 512Mi}}

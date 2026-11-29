@@ -1,0 +1,7 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata: {name: gdelt.events.raw, namespace: gdelt, labels: {strimzi.io/cluster: gdelt-kafka}}
+spec:
+  partitions: 6          # TODO(tune): keep == config/pipeline.yaml kafka.topics.events.partitions
+  replicas: 1            # TODO(decision)
+  config: {retention.ms: "604800000", compression.type: producer}
