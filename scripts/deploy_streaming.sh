@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
 # Deploy all streaming jobs from PROFILE_FILE (default: config/resource_profiles/$PROFILE.yaml)
 set -euo pipefail
+NS=${NS:-gdelt}
 PF=${PROFILE_FILE:-config/resource_profiles/${PROFILE:-small}.yaml}
 JOBS=${JOBS:-"bronze silver gold_15m gold_1h gold_24h"}
+WAIT_TIMEOUT=${WAIT_TIMEOUT:-180}
+
 for j in $JOBS; do
-  kubectl -n gdelt delete sparkapplication "gdelt-${j//_/-}" --ignore-not-found
-  python scripts/render_spark_app.py "$j" "$PF" | kubectl apply -f -
+  kubectl -n "$NS" delete sparkapplication "gdelt-${j//_/-}" --ignore-not-found
+  python3 scripts/render_spark_app.py "$j" "$PF" | kubectl apply -f -
 done
-# TODO(impl): wait until each driver is Running and first micro-batch committed (poll ops_stream_progress)
+
+echo "Waiting for SparkApplication drivers to reach Running state (timeout=${WAIT_TIMEOUT}s)..."
+deadline=$((SECONDS + WAIT_TIMEOUT))
+for j in $JOBS; do
+  app="gdelt-${j//_/-}"
+  while true; do
+    state=$(kubectl -n "$NS" get sparkapplication "$app" -o jsonpath='{.status.applicationState.state}' 2>/dev/null || true)
+    if [[ "$state" == "RUNNING" ]]; then
+      echo "  [ready] $app"
+      break
+    fi
+    if [[ "$state" == "FAILED" || "$state" == "SUBMISSION_FAILED" ]]; then
+      echo "  [error] $app entered state $state" >&2
+      exit 1
+    fi
+    if (( SECONDS >= deadline )); then
+      echo "  [timeout] $app state=${state:-PENDING}" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+done

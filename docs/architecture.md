@@ -1,7 +1,5 @@
 # Architecture & streaming design (criterion: 15%)
 
-> TODO(decision): finalize + justify each row (ADR per major item). Equivalent tech allowed if justified.
-
 ```mermaid
 flowchart LR
   G[GDELT 2.0] --> D[Downloader / Live poller] --> R[(MinIO raw zip, immutable)]
@@ -16,16 +14,19 @@ flowchart LR
   CH --> GR
 ```
 
-| Concern | Choice | Alternatives | Justification (fill) |
+| Concern | Choice | Alternatives | Justification |
 |---|---|---|---|
-| Messaging | Kafka (Strimzi, KRaft) | Redpanda, Pulsar | ADR-0001 |
-| Stream engine | Spark Structured Streaming | Flink (stretch compare) | ADR-0002 |
-| Table format | Iceberg on MinIO | Delta, Hudi | ADR-0003 |
-| Serving | ClickHouse ReplacingMergeTree | Druid, Pinot | ADR-0004 |
-| Medallion | bronze raw / silver clean+dedup / gold windows | | |
-| Semantics | effectively-once (see processing_semantics.md) | | |
-| Deployment | Kubernetes (required) | cloud | |
-| Hardware split | config/resource_profiles | | TUNING.md |
+| Messaging | Kafka (Strimzi, KRaft) | Redpanda, Pulsar | Native Spark offset tracking, strict per-key partition order, idempotent producer, ZK-less K8s operator (ADR-0001) |
+| Stream engine | Spark Structured Streaming | Flink | Shared pure DataFrame transforms across streaming/batch/verification, RocksDB changelog checkpoints, native Iceberg MERGE (ADR-0002) |
+| Table format | Iceberg v2 on MinIO | Delta, Hudi | Hidden partitioning, rate-limited streaming reads (`silver -> gold`), epoch-idempotent commits, built-in compaction (ADR-0003) |
+| Serving | ClickHouse `ReplacingMergeTree` | Druid, Pinot | Idempotent upserts for `update`-mode sliding windows via `version` + `FINAL`, low K8s footprint, fast SQL joins (ADR-0004) |
+| Medallion | bronze raw / silver clean+dedup / gold windows | — | Isolates raw audit trail (with Kafka offsets), malformed records (DLQ), typed deduped events, and multi-horizon aggregates |
+| Semantics | Effectively-once end-to-end | At-least-once | Idempotent Kafka producer + `dropDuplicatesWithinWatermark` + Iceberg epoch commits + keyed ClickHouse upserts (`docs/processing_semantics.md`) |
+| Deployment | Kubernetes (Spark Operator + Helm) | Cloud-managed | Reproducible cluster deployment with pinned Helm chart versions and baked Spark connector JARs |
+| Hardware split | `config/resource_profiles/*.yaml` | Static manifests | Budget-checked (`scripts/check_budget.py`) allocation: lowest-latency share for `silver` + `gold_15m`, highest memory for `gold_24h` (`TUNING.md`) |
 
-Streaming design points to defend: event time = DATEADDED; watermark; sliding windows & state size; foreachBatch idempotency;
-stream-static join for baseline; why silver reads Kafka vs bronze; backpressure via `maxOffsetsPerTrigger`.
+### Key Streaming Design Points
+- **Event time & watermark**: Event time is `DATEADDED` (UTC); watermarks (`30 minutes` default) bound state retention for both Silver deduplication and Gold sliding windows. Synthetic canaries and burst injections use `--follow-replay` so wall-clock timestamps never jump the watermark during historical replay.
+- **Silver source (`kafka` vs `bronze_iceberg`)**: Default `kafka` minimizes E2E latency by bypassing a bronze snapshot hop; `bronze_iceberg` is supported with `streaming-max-rows-per-micro-batch` for decoupled replay.
+- **DLQ isolation**: Invalid rows are routed by an independent streaming query without `event_ts` watermarking so rows with malformed/null `DATEADDED` never pollute the valid stream's watermark.
+- **Backpressure**: Bounded per micro-batch via `maxOffsetsPerTrigger` (Kafka sources) and `streaming-max-rows-per-micro-batch` (Iceberg sources).

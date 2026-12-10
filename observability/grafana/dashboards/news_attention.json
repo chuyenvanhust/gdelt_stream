@@ -23,7 +23,7 @@
    },
    "targets": [
     {
-     "rawSql": "SELECT window_start AS time, country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='15m' AND window_start >= now()-INTERVAL 6 HOUR GROUP BY time,country ORDER BY time",
+     "rawSql": "SELECT window_start AS time, country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='15m' AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='15m') - INTERVAL 6 HOUR GROUP BY time,country ORDER BY time",
      "format": 1,
      "refId": "A"
     }
@@ -65,7 +65,7 @@
    },
    "targets": [
     {
-     "rawSql": "SELECT event_root, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' AND window_start>=now()-INTERVAL 24 HOUR GROUP BY event_root ORDER BY events DESC",
+     "rawSql": "SELECT event_root, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='1h') - INTERVAL 24 HOUR GROUP BY event_root ORDER BY events DESC",
      "format": 1,
      "refId": "A"
     }
@@ -107,7 +107,7 @@
    },
    "targets": [
     {
-     "rawSql": "SELECT country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='24h' AND window_start>=now()-INTERVAL 2 DAY GROUP BY country ORDER BY events DESC LIMIT 20",
+     "rawSql": "SELECT country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='24h' AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='24h') - INTERVAL 2 DAY GROUP BY country ORDER BY events DESC LIMIT 20",
      "format": 1,
      "refId": "A"
     }

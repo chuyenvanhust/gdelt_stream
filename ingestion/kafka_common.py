@@ -14,7 +14,7 @@ def make_producer() -> Producer:
         "linger.ms": p["linger_ms"],                  # TODO(tune)
         "batch.size": p["batch_size"],                # TODO(tune)
         "max.in.flight.requests.per.connection": p["max_in_flight"],
-        "queue.buffering.max messages": 1_000_000,
+        "queue.buffering.max.messages": 1_000_000,
     })
 
 

@@ -11,5 +11,18 @@ spec:
         - name: api
           image: gdelt/python:dev
           command: [uvicorn, serving.api.main:app, --host, 0.0.0.0, --port, "8000"]
+          ports: [{name: http, containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 5, periodSeconds: 10}
+          livenessProbe:  {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 15, periodSeconds: 20}
           envFrom: [{secretRef: {name: gdelt-secrets}}]
           resources: {requests: {cpu: 250m, memory: 512Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: serving-api, namespace: gdelt}
+spec:
+  selector: {app: serving-api}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

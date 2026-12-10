@@ -7,14 +7,14 @@ CREATE TABLE IF NOT EXISTS gdelt.gold_event_windows (
   window_start DateTime('UTC'), window_end DateTime('UTC'),
   country LowCardinality(String), event_root LowCardinality(String), event_code String,
   events UInt64, mentions UInt64, articles UInt64, avg_tone Float64, avg_goldstein Float64,
-  max_produced_ms UInt64,
+  max_produced_ms UInt64 DEFAULT 0,
   version UInt64,
   sunk_at DateTime64(3,'UTC') DEFAULT now64(3),
   slot UInt16 MATERIALIZED (toDayOfWeek(window_start)-1)*96 + toHour(window_start)*4 + intDiv(toMinute(window_start),15)
 ) ENGINE = ReplacingMergeTree(version)
 PARTITION BY toYYYYMMDD(window_start)                         -- TODO(tune)
 ORDER BY (window_len, window_start, country, event_root, event_code)
-TTL toDateTime(window_start) + INTERVAL 60 DAY;               -- TODO(decision): retention
+TTL toDateTime(sunk_at) + INTERVAL 60 DAY;                    -- based on ingestion time so historical replay is retained
 
 CREATE TABLE IF NOT EXISTS gdelt.baseline_slot (
   window_len LowCardinality(String), slot UInt16, country LowCardinality(String),

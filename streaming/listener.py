@@ -32,7 +32,9 @@ class ProgressListener(StreamingQueryListener):
         try:
             d = p.durationMs or {}
             st = p.stateOperators or []
-            lag = kafka_lag({"endOffset": p.sources[0].endOffset, "latestOffset": p.sources[0].latestOffset}) if p.sources else -1
+            lag = -1
+            if p.sources and "kafka" in (p.sources[0].description or "").lower():
+                lag = kafka_lag({"endOffset": p.sources[0].endOffset, "latestOffset": p.sources[0].latestOffset})
             self._c().insert("ops_stream_progress",
                 [[self.run_id, self.job, p.name or "", p.batchId, p.numInputRows, p.inputRowsPerSecond or 0.0,
                   p.processedRowsPerSecond or 0.0, d.get("triggerExecution", 0), d.get("addBatch", 0),
@@ -42,4 +44,3 @@ class ProgressListener(StreamingQueryListener):
                               "trigger_ms", "add_batch_ms", "commit_ms", "state_rows", "state_bytes", "kafka_lag"])
         except Exception as e:           # never break the stream because of metrics
             print("listener error:", e)
-        # TODO(impl): verify field names for your Spark version; for Kafka lag compare latestOffset vs endOffset

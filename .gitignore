@@ -5,3 +5,7 @@ results/*
 !results/.gitkeep
 .venv/
 data/
+node_modules/
+dist/
+.playwright-cli/
+

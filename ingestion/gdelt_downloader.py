@@ -31,16 +31,24 @@ def key_for(prefix: str, url: str, t: datetime) -> str:
     return f"{prefix}/{t:%Y/%m/%d}/{url.rsplit('/', 1)[1]}"
 
 
-def fetch_one(client, bucket, prefix, url, md5, size, t):
+def fetch_one(client, bucket, prefix, url, md5, size, t, retries: int = 3):
     key = key_for(prefix, url, t)
     if exists(client, bucket, key):                      # immutable: never overwrite
         return key, "skipped"
-    r = requests.get(url, timeout=120)
-    r.raise_for_status()
-    if hashlib.md5(r.content).hexdigest() != md5:        # GDELT md5 is in masterfilelist
-        raise ValueError(f"md5 mismatch {url}")
-    client.put_object(Bucket=bucket, Key=key, Body=r.content, Metadata={"source-url": url, "md5": md5})
-    return key, "downloaded"
+    last_err = None
+    for attempt in range(retries):
+        try:
+            r = requests.get(url, timeout=120)
+            r.raise_for_status()
+            if hashlib.md5(r.content).hexdigest() != md5:  # GDELT md5 is in masterfilelist
+                raise ValueError(f"md5 mismatch {url}")
+            client.put_object(Bucket=bucket, Key=key, Body=r.content, Metadata={"source-url": url, "md5": md5})
+            return key, "downloaded"
+        except Exception as e:
+            last_err = e
+            if attempt + 1 < retries:
+                time.sleep(2 ** attempt)
+    raise last_err
 
 
 def main():

@@ -43,6 +43,13 @@ make deploy-streaming PROFILE=small
 make replay SPEEDUP=900             # 1 file/s;  demo: `make burst` while replay runs
 ```
 
+## Dashboards (Web Console & Grafana)
+Run the interactive **Web Console Dashboard** (News Attention, live Pipeline Flow & Lag Tracer, full Pipeline Runner with **Mock / Live** switch):
+```bash
+npm install && npm run dev          # http://localhost:3000
+```
+See **[DASHBOARD_README.md](./DASHBOARD_README.md)** for full documentation of the Web Console and Grafana dashboards (`news_attention.json`, `stream_ops.json`), and **[LIVE_SETUP_GUIDE.md](./LIVE_SETUP_GUIDE.md)** for step-by-step instructions to run the full stack in **Live** mode on a real machine.
+
 ## Open items = `make todos`
 `TODO(tune)` perf knob · `TODO(decision)` architectural choice (write an ADR) · `TODO(impl)` unfinished code. See `TUNING.md`.
 
