@@ -3,14 +3,12 @@ Spark cannot read .zip natively -> binaryFiles + zipfile.
   python -m batch.backfill_job --start 2025-01-01 --end 2025-02-01
 """
 import argparse, io, zipfile
-from datetime import datetime, timezone
 from pyspark.sql import functions as F, Row
 from common.config import load, env
-from common.s3 import s3
+from common.s3 import s3, list_raw, parse_utc_iso
 from common.spark import build_spark
 from common.tables import SILVER
 from common.schemas import EVENT_COLUMNS
-from ingestion.replay_producer import list_raw
 from streaming.transforms import parse_events
 
 
@@ -29,8 +27,7 @@ def main():
     a = ap.parse_args()
     cfg = load()
     bucket = env("S3_BUCKET", "gdelt")
-    parse = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).replace(tzinfo=timezone.utc) if "T" not in s and "+" not in s and not s.endswith("Z") else datetime.fromisoformat(s.replace("Z", "+00:00"))
-    files = list_raw(s3(), bucket, cfg["ingestion"]["raw_prefix"], parse(a.start), parse(a.end))
+    files = list_raw(s3(), bucket, cfg["ingestion"]["raw_prefix"], parse_utc_iso(a.start), parse_utc_iso(a.end))
     if not files:
         print(f"No raw files found in s3://{bucket}/{cfg['ingestion']['raw_prefix']} for [{a.start}, {a.end})")
         return

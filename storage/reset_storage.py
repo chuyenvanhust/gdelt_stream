@@ -17,11 +17,16 @@ def wipe_prefix(client, bucket: str, prefix: str) -> int:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prefixes", nargs="+", default=["checkpoints/", "warehouse/"])
+    ap.add_argument(
+        "--prefixes",
+        nargs="+",
+        default=["checkpoints/", "warehouse/bronze/", "warehouse/silver/", "warehouse/gold/"],
+    )
     a = ap.parse_args()
     bucket, client = env("S3_BUCKET", "gdelt"), s3()
     for p in a.prefixes:
-        if p.lstrip("/").startswith("raw"):
+        norm = p.lstrip("/")
+        if norm.startswith("raw"):
             raise SystemExit("Refusing to wipe immutable raw/ prefix")
         n = wipe_prefix(client, bucket, p)
         print(f"deleted {n} objects under s3://{bucket}/{p}")

@@ -3,9 +3,23 @@ kind: Namespace
 metadata: {name: gdelt}
 ---
 apiVersion: v1
+kind: LimitRange
+metadata: {name: gdelt-default-requests, namespace: gdelt}
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: "100m"
+        memory: "128Mi"
+---
+apiVersion: v1
 kind: ResourceQuota
 metadata: {name: gdelt-quota, namespace: gdelt}
 spec:
   hard:
+    # Keep ResourceQuota aligned with the active resource profile's usable budget
+    # (= cluster.cpu*(1-headroom) and cluster.mem_gb*(1-headroom)):
+    #   small.yaml  -> requests.cpu: "16", requests.memory: 38Gi
+    #   medium.yaml -> requests.cpu: "26", requests.memory: 90Gi  (required for exp3_scaleout [1, 2, 4])
     requests.cpu: "16"       # TODO(tune): = cluster.cpu*(1-headroom) of the resource profile
     requests.memory: 38Gi   # TODO(tune)

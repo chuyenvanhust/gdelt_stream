@@ -65,7 +65,7 @@
    },
    "targets": [
     {
-     "rawSql": "SELECT event_root, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='1h') - INTERVAL 24 HOUR GROUP BY event_root ORDER BY events DESC",
+     "rawSql": "SELECT event_root, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='1h' AND toMinute(window_start)=0 AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='1h') - INTERVAL 24 HOUR GROUP BY event_root ORDER BY events DESC",
      "format": 1,
      "refId": "A"
     }
@@ -94,8 +94,8 @@
   },
   {
    "id": 5,
-   "title": "Geographic concentration (top countries 24h)",
-   "type": "geomap",
+   "title": "Geographic concentration (top 20 FIPS countries, latest 24h)",
+   "type": "barchart",
    "gridPos": {
     "x": 0,
     "y": 16,
@@ -107,7 +107,7 @@
    },
    "targets": [
     {
-     "rawSql": "SELECT country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='24h' AND window_start >= (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='24h') - INTERVAL 2 DAY GROUP BY country ORDER BY events DESC LIMIT 20",
+     "rawSql": "SELECT country, sum(events) AS events FROM gdelt.gold_event_windows FINAL WHERE window_len='24h' AND window_start = (SELECT max(window_start) FROM gdelt.gold_event_windows WHERE window_len='24h') GROUP BY country ORDER BY events DESC LIMIT 20",
      "format": 1,
      "refId": "A"
     }

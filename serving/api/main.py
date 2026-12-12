@@ -9,11 +9,14 @@ _SQL = Path(__file__).resolve().parents[1] / "clickhouse" / "queries.sql"
 
 
 def _query(name: str) -> str:
-    blocks = re.split(r"(?m)^-- name:\s*", _SQL.read_text())
+    blocks = re.split(r"(?m)^-- name:\s*", _SQL.read_text(encoding="utf-8"))
     for blk in blocks[1:]:
         header, _, body = blk.partition("\n")
         if header.strip().split()[0] == name:
-            return body.split("-- TODO")[0].strip().rstrip(";")
+            # Strip leading comment-only lines, stop at first semicolon (dropping trailing comments/delimiters)
+            stmt = body.split("-- TODO")[0].split(";", 1)[0]
+            lines = [ln for ln in stmt.splitlines() if not ln.lstrip().startswith("--")]
+            return "\n".join(lines).strip()
     raise KeyError(f"Unknown SQL query: {name}")
 
 

@@ -1,9 +1,9 @@
 """Iceberg maintenance for streaming small files:  python -m storage.maintenance
 Run as a k8s CronJob (infra/k8s/spark/maintenance-cronjob.yaml)."""
 from common.spark import build_spark
-from common.tables import BRONZE, SILVER, GOLD, CAT
+from common.tables import BRONZE, SILVER, GOLD_TABLES, BASELINE, CAT
 
-TABLES = [BRONZE, SILVER, GOLD]
+TABLES = [BRONZE, SILVER, *GOLD_TABLES, BASELINE]
 
 
 def main():

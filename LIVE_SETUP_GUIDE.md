@@ -7,7 +7,7 @@ Tài liệu này hướng dẫn từng bước triển khai toàn bộ pipeline 
 ## 1. Yêu cầu phần cứng & công cụ
 
 ### Tài nguyên tối thiểu
-- **Profile `small`** (`config/resource_profiles/small.yaml`): khuyến nghị máy/cụm **>= 16–32 vCPU, >= 32–64 GiB RAM, >= 50 GB ổ trống**.
+- **Profile `small`** (`config/resource_profiles/small.yaml`): khuyến nghị máy/cụm **>= 20 vCPU, >= 48 GiB RAM, >= 80 GiB ổ trống** (tổng PVC mặc định: MinIO `40Gi` + Kafka `20Gi` + ClickHouse `20Gi` = `80Gi`).
 - Nếu chỉ có 1 laptop/PC nhỏ hơn (ví dụ 8–12 vCPU, 16–24 GiB RAM): tạo một bản copy của `config/resource_profiles/small.yaml` rồi giảm `executor.instances` / `mem_gb` cho phù hợp và chạy `make check-budget`.
 
 ### Công cụ cần cài đặt trên máy thật
@@ -111,11 +111,14 @@ kubectl -n gdelt get pods -w
 
 ### Bước 4.3. Khởi tạo schema ClickHouse & bảng Iceberg
 ```bash
-# Tạo database gdelt và các bảng gold_event_windows, baseline_slot, bursts, ops_*
-kubectl -n gdelt exec -i svc/clickhouse -- clickhouse-client --multiquery < serving/clickhouse/001_schema.sql
+# Tạo database gdelt và các bảng gold_event_windows, baseline_slot, bursts, ops_* (bao gồm ops_replay_clock)
+kubectl -n gdelt exec -i svc/clickhouse -- clickhouse-client \
+  --user "${CLICKHOUSE_USER:-default}" --password "${CLICKHOUSE_PASSWORD:-gdelt_ch_pass}" \
+  --multiquery < serving/clickhouse/001_schema.sql
 
 # Tạo bucket 'gdelt' trên MinIO nếu chưa có, sau đó khởi tạo Iceberg tables
-# (chạy trong pod Spark hoặc qua spark-submit trỏ về MinIO)
+# (gdelt.bronze.events_raw, gdelt.silver.events, gdelt.silver.events_dlq,
+#  gdelt.gold.event_windows_{15m,1h,24h}, gdelt.baseline.slot)
 make init-iceberg
 ```
 
@@ -126,8 +129,8 @@ make init-iceberg
 Mở một terminal riêng để giữ các tunnel cho máy host (phục vụ Web Console `Live`, producer và Grafana):
 
 ```bash
-# ClickHouse HTTP (8123) -> Web Console Live & scripts Python
-kubectl -n gdelt port-forward svc/clickhouse 8123:8123 &
+# ClickHouse HTTP (8123) + Native TCP (19000 -> 9000, tránh đụng cổng 9000 của MinIO trên localhost)
+kubectl -n gdelt port-forward svc/clickhouse 8123:8123 19000:9000 &
 
 # MinIO S3 API (9000) & MinIO Console (9001)
 kubectl -n gdelt port-forward svc/minio 9000:9000 9001:9001 &
@@ -139,9 +142,11 @@ kubectl -n gdelt port-forward svc/gdelt-kafka-kafka-bootstrap 9092:9092 &
 kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-grafana 3001:80 &
 ```
 
-Kiểm tra nhanh ClickHouse đã phản hồi chưa:
+Kiểm tra nhanh ClickHouse đã phản hồi chưa (kèm header xác thực trùng với `.env`):
 ```bash
-curl -s "http://127.0.0.1:8123/?query=SELECT%201"
+curl -s -H "X-ClickHouse-User: ${CLICKHOUSE_USER:-default}" \
+        -H "X-ClickHouse-Key: ${CLICKHOUSE_PASSWORD:-gdelt_ch_pass}" \
+        "http://127.0.0.1:8123/?query=SELECT%201"
 # Kết quả mong đợi: 1
 ```
 
@@ -156,6 +161,7 @@ Bạn có thể chạy bằng lệnh terminal bên dưới **hoặc bấm trực
 # Export biến trỏ về localhost (qua port-forward) cho các lệnh chạy ở host
 export CLICKHOUSE_HOST=127.0.0.1
 export CLICKHOUSE_PORT=8123
+export CLICKHOUSE_NATIVE_PORT=19000  # dùng khi chạy make init-clickhouse từ máy host (cổng 9000 thuộc MinIO)
 export S3_ENDPOINT=http://127.0.0.1:9000
 export S3_BUCKET=gdelt
 export S3_ACCESS_KEY=minioadmin
@@ -204,6 +210,7 @@ kubectl -n gdelt get sparkapplications
 source .venv/bin/activate
 export CLICKHOUSE_HOST=127.0.0.1
 export CLICKHOUSE_PORT=8123
+export CLICKHOUSE_NATIVE_PORT=19000  # dùng khi chạy make init-clickhouse từ máy host (cổng 9000 thuộc MinIO)
 export CLICKHOUSE_USER=default
 export CLICKHOUSE_PASSWORD=gdelt_ch_pass
 export S3_ENDPOINT=http://127.0.0.1:9000
@@ -242,7 +249,8 @@ make exp4 SCENARIO=kill_executor_silver
 # Dừng các Spark streaming jobs (không xóa dữ liệu raw/)
 make stop-streaming
 
-# Reset toàn bộ state checkpoint + Iceberg + ClickHouse để chạy lại từ đầu (vẫn giữ nguyên MinIO raw/)
+# Reset state checkpoint + Iceberg (bronze/silver/gold) + ClickHouse serving để chạy lại từ đầu
+# (luôn giữ nguyên MinIO raw/, warehouse/baseline/ và ClickHouse baseline_slot / ops_*)
 bash scripts/reset_state.sh
 ```
 

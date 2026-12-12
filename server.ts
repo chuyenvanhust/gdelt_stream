@@ -25,10 +25,40 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = __dirname;
+
+function loadDotEnv(rootDir: string) {
+  const envPath = path.join(rootDir, '.env');
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const content = fs.readFileSync(envPath, 'utf8');
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const cleaned = line.startsWith('export ') ? line.slice(7).trim() : line;
+      const eq = cleaned.indexOf('=');
+      if (eq <= 0) continue;
+      const key = cleaned.slice(0, eq).trim();
+      let val = cleaned.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Ignore unreadable .env file
+  }
+}
+
+loadDotEnv(ROOT);
+
 const PORT = 3000;
 const MAX_JOBS = 25;
 const MAX_LOG_LINES = 250;
-const LIVE_JOB_TIMEOUT_MS = 120_000;
+const SHORT_JOB_TIMEOUT_MS = 120_000;
+const LONG_JOB_TIMEOUT_MS = 7_200_000;
+const SHORT_JOB_ACTIONS = new Set(['check-budget', 'init-clickhouse', 'init-iceberg', 'stop-streaming', 'burst']);
 
 interface PipelineJobRecord {
   id: string;
@@ -65,18 +95,53 @@ function readYamlSafe<T>(relPath: string): T | null {
   }
 }
 
-function checkBinaryAvailable(bin: string): boolean {
+function resolveBinaryPath(bin: string): string | null {
   const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const mode = isWin ? fs.constants.F_OK : fs.constants.X_OK;
+  const exts = isWin
+    ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM')
+        .split(';')
+        .filter(Boolean)
+        .map((e) => e.toLowerCase())
+    : [''];
+  const candidates = isWin
+    ? (path.extname(bin) ? [bin] : [bin, ...exts.map((ext) => `${bin}${ext}`)])
+    : [bin];
   for (const dir of pathDirs) {
-    const full = path.join(dir, bin);
-    try {
-      fs.accessSync(full, fs.constants.X_OK);
-      return true;
-    } catch {
-      // continue
+    for (const candidate of candidates) {
+      const full = path.join(dir, candidate);
+      // Ignore Windows Store alias stubs (e.g., ...\Microsoft\WindowsApps\python3.exe)
+      if (isWin && full.toLowerCase().includes('\\windowsapps\\')) {
+        continue;
+      }
+      try {
+        fs.accessSync(full, mode);
+        if (fs.statSync(full).isFile()) {
+          return full;
+        }
+      } catch {
+        // continue
+      }
     }
   }
-  return false;
+  return null;
+}
+
+function checkBinaryAvailable(bin: string): boolean {
+  return resolveBinaryPath(bin) !== null;
+}
+
+function toIsoUtc(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return `${s.replace(' ', 'T')}Z`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return `${s}Z`;
+  }
+  return s;
 }
 
 function getClickHouseConfig() {
@@ -129,6 +194,70 @@ async function queryClickHouseJson<T>(
     throw new Error(rawMsg.endsWith('.') ? rawMsg : `${rawMsg}.`);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function executeClickHouseDdl(sql: string): Promise<void> {
+  const cfg = getClickHouseConfig();
+  if (!cfg.configured) {
+    throw new Error('CLICKHOUSE_HOST is not configured in environment (.env).');
+  }
+  const url = new URL(`http://${cfg.host}:${cfg.port}/`);
+  const headers: Record<string, string> = { 'Content-Type': 'text/plain; charset=utf-8' };
+  if (cfg.user) headers['X-ClickHouse-User'] = cfg.user;
+  if (cfg.password) headers['X-ClickHouse-Key'] = cfg.password;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const resp = await fetch(url.toString(), {
+      method: 'POST',
+      headers,
+      body: sql,
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const errText = (await resp.text()).slice(0, 300);
+      throw new Error(`ClickHouse HTTP ${resp.status}: ${errText}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runInitClickHouseHttp(job: PipelineJobRecord): Promise<void> {
+  try {
+    const cfg = getClickHouseConfig();
+    if (!cfg.configured) {
+      throw new Error('CLICKHOUSE_HOST is not set in environment (.env).');
+    }
+    const schemaPath = path.join(ROOT, 'serving/clickhouse/001_schema.sql');
+    const rawSql = fs.readFileSync(schemaPath, 'utf8');
+    // Strip -- comments and split DDL statements on ';'
+    const cleaned = rawSql
+      .split(/\r?\n/)
+      .map((ln) => ln.replace(/--.*$/, ''))
+      .join('\n');
+    const statements = cleaned
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    appendJobLog(job, `[live] Applying ${statements.length} DDL statements to http://${cfg.host}:${cfg.port}/ (user=${cfg.user || 'default'})`);
+    for (let idx = 0; idx < statements.length; idx += 1) {
+      const stmt = statements[idx];
+      const firstLine = stmt.split(/\r?\n/)[0].slice(0, 80);
+      await executeClickHouseDdl(stmt);
+      appendJobLog(job, `[live] (${idx + 1}/${statements.length}) OK: ${firstLine}`);
+    }
+    job.exitCode = 0;
+    job.status = 'succeeded';
+    job.finishedAt = new Date().toISOString();
+  } catch (err) {
+    appendJobLog(job, `[live] init-clickhouse failed: ${err instanceof Error ? err.message : String(err)}`);
+    job.exitCode = 1;
+    job.status = 'failed';
+    job.finishedAt = new Date().toISOString();
   }
 }
 
@@ -208,9 +337,9 @@ function buildAllowListedCommand(actionId: string, p: ValidatedActionParams): Co
     case 'init-clickhouse': {
       const ch = getClickHouseConfig();
       return {
-        bin: 'clickhouse-client',
-        args: ['--host', ch.host || 'localhost', '--queries-file', 'serving/clickhouse/001_schema.sql'],
-        display: `clickhouse-client --host ${ch.host || '$CLICKHOUSE_HOST'} --queries-file serving/clickhouse/001_schema.sql`,
+        bin: 'http',
+        args: ['serving/clickhouse/001_schema.sql'],
+        display: `POST http://${ch.host || '$CLICKHOUSE_HOST'}:${ch.port}/ < serving/clickhouse/001_schema.sql`,
       };
     }
     case 'init-iceberg':
@@ -337,7 +466,7 @@ function runMockPipelineAction(job: PipelineJobRecord, actionId: string, p: Vali
     case 'bootstrap':
       steps.push(
         '[mock] Applying namespace infra/k8s/00-namespace.yaml',
-        '[mock] Installing Strimzi Kafka (gdelt.events.raw, 12 partitions), MinIO S3, Spark Operator, ClickHouse, Prometheus/Grafana',
+        '[mock] Installing Strimzi Kafka (gdelt.events.raw, 6 partitions), MinIO S3, Spark Operator, ClickHouse, Prometheus/Grafana',
         '[mock] All core pods Ready in namespace gdelt.',
       );
       break;
@@ -346,14 +475,14 @@ function runMockPipelineAction(job: PipelineJobRecord, actionId: string, p: Vali
       steps.push(
         '[mock] Executing serving/clickhouse/001_schema.sql',
         '[mock] Created gdelt.gold_event_windows (ReplacingMergeTree, TTL sunk_at + 60d)',
-        '[mock] Created gdelt.baseline_slot, gdelt.bursts, gdelt.ops_stream_progress, gdelt.ops_latency, gdelt.ops_canary, gdelt.ops_chaos',
+        '[mock] Created gdelt.baseline_slot, gdelt.bursts, gdelt.ops_replay_clock, gdelt.ops_stream_progress, gdelt.ops_latency, gdelt.ops_canary, gdelt.ops_chaos',
       );
       break;
     case 'init-iceberg':
       pipelineRuntime.icebergInitialized = true;
       steps.push(
         '[mock] Initializing Iceberg Hadoop catalog at s3a://gdelt/warehouse',
-        '[mock] Verified tables: gdelt.bronze_raw, gdelt.silver_events, gdelt.silver_dlq, gdelt.gold_event_windows',
+        '[mock] Verified tables: gdelt.bronze.events_raw, gdelt.silver.events, gdelt.silver.events_dlq, gdelt.gold.event_windows_{15m,1h,24h}, gdelt.baseline.slot',
       );
       break;
     case 'download':
@@ -368,16 +497,16 @@ function runMockPipelineAction(job: PipelineJobRecord, actionId: string, p: Vali
       pipelineRuntime.totalProcessedEvents += 180_000;
       steps.push(
         `[mock] Reading raw zips ${p.start}..${p.end} via batch/backfill_job.py`,
-        '[mock] Parsed 180,000 events (deduplicated on GLOBALEVENTID) -> Iceberg gdelt.silver_events',
+        '[mock] Parsed 180,000 events (deduplicated on GLOBALEVENTID) -> Iceberg gdelt.silver.events',
         '[mock] Batch silver backfill complete.',
       );
       break;
     case 'baseline':
       pipelineRuntime.baselineReady = true;
       steps.push(
-        '[mock] Anchoring 7-day baseline window to max(event_ts) in gdelt.silver_events',
-        '[mock] Computed mean/std across 672 weekly 15-min slots for windows 15m, 1h, 24h',
-        '[mock] Truncated & loaded ClickHouse gdelt.baseline_slot.',
+        '[mock] Anchoring 28-day baseline window to max(event_ts) in gdelt.silver.events',
+        '[mock] Computed zero-adjusted mean/std across 672 weekly 15-min slots for windows 15m, 1h, 24h',
+        '[mock] Wrote gdelt.baseline.slot & atomically swapped ClickHouse gdelt.baseline_slot.',
       );
       break;
     case 'deploy-streaming':
@@ -480,14 +609,21 @@ function runMockPipelineAction(job: PipelineJobRecord, actionId: string, p: Vali
 }
 
 function runLivePipelineAction(job: PipelineJobRecord, spec: CommandSpec) {
-  if (!checkBinaryAvailable(spec.bin)) {
+  // Apply ClickHouse DDL directly over HTTP (8123) to avoid port-9000 conflicts with MinIO and missing clickhouse-client
+  if (job.actionId === 'init-clickhouse') {
+    void runInitClickHouseHttp(job);
+    return;
+  }
+
+  const resolvedBin = resolveBinaryPath(spec.bin);
+  if (!resolvedBin) {
     appendJobLog(
       job,
       `[live] Executable "${spec.bin}" is not installed or not in PATH in this environment.`,
     );
     appendJobLog(
       job,
-      '[live] Live mode requires your local/Kubernetes pipeline toolchain (python3, kubectl, spark-submit, clickhouse-client) and configured .env.',
+      '[live] Live mode requires your local/Kubernetes pipeline toolchain (python3/python, kubectl, spark-submit) and configured .env.',
     );
     job.status = 'failed';
     job.exitCode = 127;
@@ -495,7 +631,11 @@ function runLivePipelineAction(job: PipelineJobRecord, spec: CommandSpec) {
     return;
   }
 
-  const child = spawn(spec.bin, spec.args, {
+  const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(resolvedBin);
+  const spawnBin = isWinBatch ? 'cmd.exe' : resolvedBin;
+  const spawnArgs = isWinBatch ? ['/d', '/c', resolvedBin, ...spec.args] : spec.args;
+
+  const child = spawn(spawnBin, spawnArgs, {
     cwd: ROOT,
     shell: false,
     env: {
@@ -505,12 +645,13 @@ function runLivePipelineAction(job: PipelineJobRecord, spec: CommandSpec) {
   });
   activeLiveProcs.set(job.id, child);
 
+  const timeoutMs = SHORT_JOB_ACTIONS.has(job.actionId) ? SHORT_JOB_TIMEOUT_MS : LONG_JOB_TIMEOUT_MS;
   const timeout = setTimeout(() => {
     if (activeLiveProcs.has(job.id)) {
-      appendJobLog(job, `[live] Command exceeded ${LIVE_JOB_TIMEOUT_MS / 1000}s interactive limit; terminating.`);
+      appendJobLog(job, `[live] Command exceeded ${timeoutMs / 1000}s limit; terminating.`);
       child.kill('SIGTERM');
     }
-  }, LIVE_JOB_TIMEOUT_MS);
+  }, timeoutMs);
 
   const handleChunk = (prefix: string) => (buf: Buffer) => {
     const lines = buf.toString('utf8').split(/\r?\n/).filter(Boolean);
@@ -575,7 +716,7 @@ async function createServer() {
         error: clickhouseError,
       },
       tools: {
-        python3: checkBinaryAvailable('python3'),
+        python3: checkBinaryAvailable('python3') || checkBinaryAvailable('python'),
         kubectl: checkBinaryAvailable('kubectl'),
         sparkSubmit: checkBinaryAvailable('spark-submit'),
         clickhouseClient: checkBinaryAvailable('clickhouse-client'),
@@ -591,44 +732,99 @@ async function createServer() {
 
     if (mode === 'live') {
       try {
-        const rows = await queryClickHouseJson<GoldEventRow>(
-          `
-          WITH latest AS (
-            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows FINAL WHERE window_len = {win:String}
-          )
-          SELECT
-            g.window_len AS window_len,
-            toString(g.window_start) AS window_start,
-            toString(g.window_end) AS window_end,
-            g.country AS country,
-            g.event_root AS event_root,
-            g.event_code AS event_code,
-            toUInt64(g.events) AS events,
-            toUInt64(g.mentions) AS mentions,
-            toUInt64(g.articles) AS articles,
-            g.avg_tone AS avg_tone,
-            g.avg_goldstein AS avg_goldstein,
-            coalesce(b.mean_events, 0) AS baseline_mean,
-            coalesce(b.std_events, 0) AS baseline_std
-          FROM gdelt.gold_event_windows FINAL AS g
-          CROSS JOIN latest
-          LEFT JOIN gdelt.baseline_slot AS b
-            ON b.window_len = g.window_len AND b.slot = g.slot
-           AND b.country = g.country AND b.event_root = g.event_root AND b.event_code = g.event_code
-          WHERE g.window_len = {win:String}
-            AND g.window_start = latest.ts
-            AND g.events >= {min_events:UInt64}
-          LIMIT {limit:UInt32}
-          `,
-          { win, min_events: minEvents, limit },
-        );
+        const [rows, totals] = await Promise.all([
+          queryClickHouseJson<GoldEventRow>(
+            `
+            WITH max_ws AS (
+              SELECT max(window_start) AS mws FROM gdelt.gold_event_windows WHERE window_len = {win:String}
+            ),
+            latest AS (
+              SELECT if(
+                maxIf(window_start, window_end <= (SELECT mws FROM max_ws)) > toDateTime(0),
+                maxIf(window_start, window_end <= (SELECT mws FROM max_ws)),
+                max(window_start)
+              ) AS ts
+              FROM gdelt.gold_event_windows
+              WHERE window_len = {win:String}
+            )
+            SELECT
+              g.window_len AS window_len,
+              g.window_start AS window_start,
+              g.window_end AS window_end,
+              g.country AS country,
+              g.event_root AS event_root,
+              g.event_code AS event_code,
+              toUInt64(g.events) AS events,
+              toUInt64(g.mentions) AS mentions,
+              toUInt64(g.articles) AS articles,
+              g.avg_tone AS avg_tone,
+              g.avg_goldstein AS avg_goldstein,
+              coalesce(b.mean_events, 0) AS baseline_mean,
+              coalesce(b.std_events, 0) AS baseline_std,
+              (g.events - coalesce(b.mean_events, 0)) / greatest(coalesce(b.std_events, 0), sqrt(coalesce(b.mean_events, 0)), 1) AS z_score
+            FROM gdelt.gold_event_windows AS g FINAL
+            CROSS JOIN latest
+            LEFT JOIN gdelt.baseline_slot AS b
+              ON b.window_len = g.window_len AND b.slot = g.slot
+             AND b.country = g.country AND b.event_root = g.event_root AND b.event_code = g.event_code
+            WHERE latest.ts > toDateTime(0)
+              AND g.window_len = {win:String}
+              AND g.window_start = latest.ts
+              AND g.events >= {min_events:UInt64}
+            ORDER BY z_score DESC
+            LIMIT {limit:UInt32}
+            `,
+            { win, min_events: minEvents, limit },
+          ),
+          queryClickHouseJson<{ total_events: number }>(
+            `
+            WITH max_ws AS (
+              SELECT max(window_start) AS mws FROM gdelt.gold_event_windows WHERE window_len = {win:String}
+            ),
+            latest AS (
+              SELECT if(
+                maxIf(window_start, window_end <= (SELECT mws FROM max_ws)) > toDateTime(0),
+                maxIf(window_start, window_end <= (SELECT mws FROM max_ws)),
+                max(window_start)
+              ) AS ts
+              FROM gdelt.gold_event_windows
+              WHERE window_len = {win:String}
+            )
+            SELECT sum(events) AS total_events
+            FROM gdelt.gold_event_windows FINAL
+            CROSS JOIN latest
+            WHERE latest.ts > toDateTime(0)
+              AND window_len = {win:String}
+              AND window_start = latest.ts
+            `,
+            { win },
+          ),
+        ]);
         const scored = rows
-          .map((r) => scoreTopicRow({ ...r, events: Number(r.events), mentions: Number(r.mentions), articles: Number(r.articles) }, 3.0, minEvents))
+          .map((r) =>
+            scoreTopicRow(
+              {
+                ...r,
+                window_start: toIsoUtc(r.window_start),
+                window_end: toIsoUtc(r.window_end),
+                events: Number(r.events),
+                mentions: Number(r.mentions),
+                articles: Number(r.articles),
+                avg_tone: Number(r.avg_tone ?? 0),
+                avg_goldstein: Number(r.avg_goldstein ?? 0),
+                baseline_mean: Number(r.baseline_mean ?? 0),
+                baseline_std: Number(r.baseline_std ?? 0),
+              },
+              3.0,
+              minEvents,
+            ),
+          )
           .sort((a, b) => b.z_score - a.z_score);
+        const totalWindowEvents = Number(totals[0]?.total_events ?? 0);
         res.json({
           mode: 'live',
           window: win,
-          total_events: scored.reduce((s, r) => s + r.events, 0),
+          total_events: totalWindowEvents || scored.reduce((s, r) => s + r.events, 0),
           burst_count: scored.filter((r) => r.is_burst).length,
           items: scored,
         });
@@ -666,9 +862,9 @@ async function createServer() {
 
     if (mode === 'live') {
       try {
-        const items = await queryClickHouseJson<Record<string, unknown>>(
+        const rawItems = await queryClickHouseJson<Record<string, unknown>>(
           `
-          SELECT window_len, toString(window_start) AS window_start, toString(window_end) AS window_end,
+          SELECT window_len, window_start, window_end,
                  country, event_root, event_code, events, baseline_mean, baseline_std, z_score, ratio, is_burst
           FROM gdelt.bursts FINAL
           WHERE is_burst = 1
@@ -677,6 +873,20 @@ async function createServer() {
           `,
           { limit },
         );
+        const items = rawItems.map((r) => ({
+          window_len: String(r.window_len ?? '15m'),
+          window_start: toIsoUtc(r.window_start),
+          window_end: toIsoUtc(r.window_end),
+          country: String(r.country ?? ''),
+          event_root: String(r.event_root ?? ''),
+          event_code: String(r.event_code ?? ''),
+          events: Number(r.events ?? 0),
+          baseline_mean: Number(r.baseline_mean ?? 0),
+          baseline_std: Number(r.baseline_std ?? 0),
+          z_score: Number(r.z_score ?? 0),
+          ratio: Number(r.ratio ?? 0),
+          is_burst: Boolean(Number(r.is_burst ?? 0)),
+        }));
         res.json({ mode: 'live', items });
         return;
       } catch (err) {
@@ -708,18 +918,29 @@ async function createServer() {
         const rows = await queryClickHouseJson<GoldEventRow>(
           `
           WITH latest AS (
-            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows FINAL WHERE window_len = {win:String}
+            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows WHERE window_len = {win:String}
           )
-          SELECT window_len, toString(window_start) AS window_start, toString(window_end) AS window_end,
+          SELECT window_len, window_start, window_end,
                  country, event_root, event_code, toUInt64(events) AS events, toUInt64(mentions) AS mentions,
                  toUInt64(articles) AS articles, avg_tone, avg_goldstein, 0 AS baseline_mean, 0 AS baseline_std
           FROM gdelt.gold_event_windows FINAL
           CROSS JOIN latest
-          WHERE window_len = {win:String} AND window_start = latest.ts
+          WHERE latest.ts > toDateTime(0) AND window_len = {win:String} AND window_start = latest.ts
           `,
           { win },
         );
-        const normalized = rows.map((r) => ({ ...r, events: Number(r.events), mentions: Number(r.mentions), articles: Number(r.articles) }));
+        const normalized = rows.map((r) => ({
+          ...r,
+          window_start: toIsoUtc(r.window_start),
+          window_end: toIsoUtc(r.window_end),
+          events: Number(r.events),
+          mentions: Number(r.mentions),
+          articles: Number(r.articles),
+          avg_tone: Number(r.avg_tone ?? 0),
+          avg_goldstein: Number(r.avg_goldstein ?? 0),
+          baseline_mean: 0,
+          baseline_std: 0,
+        }));
         const items = computeGeoConcentration(normalized, limit);
         res.json({
           mode: 'live',
@@ -758,11 +979,19 @@ async function createServer() {
 
     if (mode === 'live') {
       try {
-        const rows = await queryClickHouseJson<{ window_start: string; events: number; mentions: number }>(
+        const rows = await queryClickHouseJson<{
+          window_start: string;
+          total_events: number;
+          total_mentions: number;
+          total_articles: number;
+          weighted_tone: number;
+        }>(
           `
-          SELECT toString(window_start) AS window_start,
-                 sum(events) AS events,
-                 sum(mentions) AS mentions
+          SELECT window_start,
+                 sum(events) AS total_events,
+                 sum(mentions) AS total_mentions,
+                 sum(articles) AS total_articles,
+                 sum(avg_tone * events) / nullIf(sum(events), 0) AS weighted_tone
           FROM gdelt.gold_event_windows FINAL
           WHERE window_len = {win:String}
           GROUP BY window_start
@@ -771,11 +1000,16 @@ async function createServer() {
           `,
           { win },
         );
-        const series = rows.reverse().map((r) => ({
-          label: r.window_start.slice(11, 16),
-          events: Number(r.events),
-          mentions: Number(r.mentions),
-        }));
+        const series = rows.reverse().map((r) => {
+          const tone = Number(r.weighted_tone ?? 0);
+          return {
+            window_start: toIsoUtc(r.window_start),
+            events: Number(r.total_events ?? 0),
+            mentions: Number(r.total_mentions ?? 0),
+            articles: Number(r.total_articles ?? 0),
+            avg_tone: Number.isFinite(tone) ? Number(tone.toFixed(2)) : 0,
+          };
+        });
         res.json({ mode: 'live', window: win, series });
         return;
       } catch (err) {
@@ -793,8 +1027,64 @@ async function createServer() {
     res.json({ mode: 'mock', window: win, series: buildRollingSeries(win, latestTotal) });
   });
 
-  app.get('/api/categories', (req, res) => {
+  app.get('/api/categories', async (req, res) => {
+    const mode = validMode(req.query.mode);
     const win = validWindow(req.query.window, '1h');
+
+    if (mode === 'live') {
+      try {
+        const rows = await queryClickHouseJson<{
+          event_root: string;
+          total_events: number;
+          total_mentions: number;
+          weighted_tone: number;
+        }>(
+          `
+          WITH latest AS (
+            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows WHERE window_len = {win:String}
+          )
+          SELECT event_root,
+                 sum(events) AS total_events,
+                 sum(mentions) AS total_mentions,
+                 sum(avg_tone * events) / nullIf(sum(events), 0) AS weighted_tone
+          FROM gdelt.gold_event_windows FINAL
+          CROSS JOIN latest
+          WHERE latest.ts > toDateTime(0)
+            AND window_len = {win:String}
+            AND (
+              (window_len = '15m' AND toMinute(window_start) % 15 = 0 AND window_start > latest.ts - INTERVAL 6 HOUR)
+              OR (window_len = '1h' AND toMinute(window_start) = 0 AND window_start > latest.ts - INTERVAL 24 HOUR)
+              OR (window_len = '24h' AND window_start = latest.ts)
+            )
+          GROUP BY event_root
+          ORDER BY total_events DESC
+          `,
+          { win },
+        );
+        const items = rows.map((r) => {
+          const tone = Number(r.weighted_tone ?? 0);
+          return {
+            event_root: String(r.event_root),
+            label: CAMEO_ROOT_LABELS[String(r.event_root)] ?? `CAMEO ${r.event_root}`,
+            events: Number(r.total_events ?? 0),
+            mentions: Number(r.total_mentions ?? 0),
+            avg_tone: Number.isFinite(tone) ? Number(tone.toFixed(2)) : 0,
+          };
+        });
+        res.json({ mode: 'live', window: win, items });
+        return;
+      } catch (err) {
+        res.json({
+          mode: 'live',
+          liveConnected: false,
+          window: win,
+          error: err instanceof Error ? err.message : 'Unable to query ClickHouse categories.',
+          items: [],
+        });
+        return;
+      }
+    }
+
     const byRoot = new Map<string, { events: number; mentions: number; toneSum: number; count: number }>();
     for (const r of goldRows.filter((x) => x.window_len === win)) {
       const cur = byRoot.get(r.event_root) ?? { events: 0, mentions: 0, toneSum: 0, count: 0 };
@@ -813,7 +1103,7 @@ async function createServer() {
         avg_tone: v.count > 0 ? Number((v.toneSum / v.count).toFixed(2)) : 0,
       }))
       .sort((a, b) => b.events - a.events);
-    res.json({ window: win, items });
+    res.json({ mode: 'mock', window: win, items });
   });
 
   app.get('/api/country/:country', async (req, res) => {
@@ -826,26 +1116,39 @@ async function createServer() {
         const rows = await queryClickHouseJson<GoldEventRow>(
           `
           WITH latest AS (
-            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows FINAL WHERE window_len = {win:String}
+            SELECT max(window_start) AS ts FROM gdelt.gold_event_windows WHERE window_len = {win:String}
           )
-          SELECT g.window_len AS window_len, toString(g.window_start) AS window_start, toString(g.window_end) AS window_end,
+          SELECT g.window_len AS window_len,
+                 g.window_start AS window_start,
+                 g.window_end AS window_end,
                  g.country AS country, g.event_root AS event_root, g.event_code AS event_code,
                  toUInt64(g.events) AS events, toUInt64(g.mentions) AS mentions, toUInt64(g.articles) AS articles,
                  g.avg_tone AS avg_tone, g.avg_goldstein AS avg_goldstein,
                  coalesce(b.mean_events, 0) AS baseline_mean, coalesce(b.std_events, 0) AS baseline_std
-          FROM gdelt.gold_event_windows FINAL AS g
+          FROM gdelt.gold_event_windows AS g FINAL
           CROSS JOIN latest
           LEFT JOIN gdelt.baseline_slot AS b
             ON b.window_len = g.window_len AND b.slot = g.slot
            AND b.country = g.country AND b.event_root = g.event_root AND b.event_code = g.event_code
-          WHERE g.window_len = {win:String} AND g.window_start = latest.ts AND g.country = {country:String}
+          WHERE latest.ts > toDateTime(0) AND g.window_len = {win:String} AND g.window_start = latest.ts AND g.country = {country:String}
           ORDER BY g.events DESC
           LIMIT 50
           `,
           { win, country },
         );
         const items = rows.map((r) => ({
-          ...scoreTopicRow({ ...r, events: Number(r.events), mentions: Number(r.mentions), articles: Number(r.articles) }),
+          ...scoreTopicRow({
+            ...r,
+            window_start: toIsoUtc(r.window_start),
+            window_end: toIsoUtc(r.window_end),
+            events: Number(r.events),
+            mentions: Number(r.mentions),
+            articles: Number(r.articles),
+            avg_tone: Number(r.avg_tone ?? 0),
+            avg_goldstein: Number(r.avg_goldstein ?? 0),
+            baseline_mean: Number(r.baseline_mean ?? 0),
+            baseline_std: Number(r.baseline_std ?? 0),
+          }),
           root_label: CAMEO_ROOT_LABELS[r.event_root] ?? `CAMEO ${r.event_root}`,
         }));
         res.json({ mode: 'live', country, country_name: COUNTRY_NAMES[country] ?? country, window: win, items });
@@ -1017,22 +1320,22 @@ async function createServer() {
       const [progressRows, latencyRows, goldCountRows] = await Promise.all([
         queryClickHouseJson<{
           job: string;
-          input_rps: number;
-          kafka_lag: number;
-          state_rows: number;
+          latest_input_rps: number;
+          latest_kafka_lag: number;
+          latest_state_rows: number;
         }>(
           `
-          SELECT job, argMax(input_rps, ts) AS input_rps,
-                 argMax(kafka_lag, ts) AS kafka_lag,
-                 argMax(state_rows, ts) AS state_rows
+          SELECT job, argMax(input_rps, ts) AS latest_input_rps,
+                 argMax(kafka_lag, ts) AS latest_kafka_lag,
+                 argMax(state_rows, ts) AS latest_state_rows
           FROM gdelt.ops_stream_progress
           WHERE ts >= now() - INTERVAL 15 MINUTE
           GROUP BY job
           `,
         ),
-        queryClickHouseJson<{ job: string; e2e_p95_ms: number }>(
+        queryClickHouseJson<{ job: string; latest_e2e_p95_ms: number }>(
           `
-          SELECT job, argMax(e2e_p95_ms, ts) AS e2e_p95_ms
+          SELECT job, argMax(e2e_p95_ms, ts) AS latest_e2e_p95_ms
           FROM gdelt.ops_latency
           WHERE ts >= now() - INTERVAL 15 MINUTE
           GROUP BY job
@@ -1050,12 +1353,12 @@ async function createServer() {
         buildPipelineTelemetry(pipelineRuntime, 'live', {
           liveConnected: true,
           liveNote: 'Connected to ClickHouse ops_stream_progress & ops_latency.',
-          silverInputRps: silver ? Number(silver.input_rps) : 0,
-          silverKafkaLag: silver ? Number(silver.kafka_lag) : 0,
-          silverStateRows: silver ? Number(silver.state_rows) : 0,
-          gold15InputRps: gold15 ? Number(gold15.input_rps) : 0,
-          gold15StateRows: gold15 ? Number(gold15.state_rows) : 0,
-          gold15LatencyMs: gold15Lat ? Number(gold15Lat.e2e_p95_ms) : 0,
+          silverInputRps: silver ? Number(silver.latest_input_rps) : 0,
+          silverKafkaLag: silver ? Number(silver.latest_kafka_lag) : 0,
+          silverStateRows: silver ? Number(silver.latest_state_rows) : 0,
+          gold15InputRps: gold15 ? Number(gold15.latest_input_rps) : 0,
+          gold15StateRows: gold15 ? Number(gold15.latest_state_rows) : 0,
+          gold15LatencyMs: gold15Lat ? Number(gold15Lat.latest_e2e_p95_ms) : 0,
           clickhouseGoldRows: goldRowsCount,
         }),
       );

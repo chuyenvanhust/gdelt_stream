@@ -1,7 +1,10 @@
 shards: 1
 replicaCount: 1                    # TODO(decision): 2 replicas + Keeper for failover story
+auth:
+  username: default                # Overridden from .env via scripts/bootstrap.sh (--set auth.*)
+  password: gdelt_ch_pass
 resources: {requests: {cpu: "1", memory: 4Gi}}        # TODO(tune): keep == profile.allocation.clickhouse
-persistence: {size: 50Gi}
+persistence: {size: 20Gi}          # Aligned with lab PVC total (MinIO 40Gi + Kafka 20Gi + ClickHouse 20Gi = 80Gi)
 zookeeper: {enabled: false}
 keeper: {enabled: false}
 # TODO(tune): max_threads, max_memory_usage, background_pool_size, merge settings for ReplacingMergeTree

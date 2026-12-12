@@ -1,11 +1,13 @@
 # Brief: "run the same stream workload with different worker counts"
 name: exp3_scaleout
-profile: small
+profile: medium                     # medium profile (25.6 usable CPU / 89.6 GB RAM) fits [1, 2, 4] for scaled jobs
 fixed: {replay_rate_eps: 20000}     # TODO(tune): above the 1-worker sustainable rate, else scale-out is invisible
 sweep:
-  param: executors_per_job          # patches jobs.*.executor.instances in the profile
+  param: executors_per_job          # patches executor.instances for scale_jobs (others pinned to 1)
+  scale_jobs: [silver, gold_15m]    # primary hot-path jobs under scale-out test (18.5..24.5 CPU, 56.5..83.5 GB)
   values: [1, 2, 4]
   # also vary kafka partitions? (requires topic recreate) -> TODO(decision)
 warmup_s: 120
 measure_s: 600
+probe_canary: true
 metrics: [processed_rps, speedup, efficiency, kafka_lag_max, e2e_p95_ms, cpu_cores]

@@ -16,6 +16,13 @@ test('slotForUtc matches Spark and ClickHouse Monday=0 15m grid', () => {
   assert.equal(slotForUtc('2025-01-12T23:45:00Z'), 671);
 });
 
+test('slotForUtc parses ClickHouse space-separated timestamps as UTC', () => {
+  assert.equal(slotForUtc('2025-01-06 00:00:00'), 0);
+  assert.equal(slotForUtc('2025-01-06 12:00:00'), 48);
+  assert.equal(slotForUtc('2025-01-12 23:45:00'), 671);
+  assert.equal(slotForUtc('2025-01-06T12:00:00'), 48);
+});
+
 test('scoreBurst applies Poisson std floor and burst thresholds', () => {
   const coldStart = scoreBurst(50, 0, 0, 3.0, 20);
   assert.equal(coldStart.baseline_std, 1);

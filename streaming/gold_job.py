@@ -3,12 +3,13 @@
 One query per window length (15m / 1h / 24h). Deploy separately for independent resource sizing:
   python -m streaming.gold_job --window 15m
 """
+from __future__ import annotations
 import argparse, os, time
 from pyspark.sql import functions as F
 from common.config import load
 from common.spark import build_spark
 from common.clickhouse import client, jdbc_write
-from common.tables import SILVER, GOLD, BASELINE, checkpoint
+from common.tables import SILVER, gold_table, BASELINE, checkpoint
 from streaming.transforms import window_agg, DIMS
 from streaming.burst import score_bursts
 from streaming.listener import ProgressListener
@@ -17,6 +18,7 @@ from streaming.listener import ProgressListener
 def make_writer(win_label: str, merge_iceberg: bool, dims: list[str]):
     run_id = os.environ.get("RUN_ID", "dev")
     job_name = f"gold_{win_label}"
+    target_gold = gold_table(win_label)
     baseline_cache = {"df": None, "refreshed_at": 0.0}
     refresh_s = 300.0  # refresh static baseline every 5 min
 
@@ -45,7 +47,7 @@ def make_writer(win_label: str, merge_iceberg: bool, dims: list[str]):
             if merge_iceberg:
                 df.createOrReplaceTempView("_gold_batch")
                 on = " AND ".join(f"t.{c}=s.{c}" for c in ["window_len", "window_start", *DIMS])
-                spark.sql(f"MERGE INTO {GOLD} t USING _gold_batch s ON {on} "
+                spark.sql(f"MERGE INTO {target_gold} t USING _gold_batch s ON {on} "
                           f"WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *")
             # --- ClickHouse sink (idempotent: ReplacingMergeTree on window key) ---
             jdbc_write(df, "gold_event_windows")

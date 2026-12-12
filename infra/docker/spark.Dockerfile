@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir pyyaml clickhouse-connect boto3
 
 # Bake connector JARs into /opt/spark/jars so jobs start offline & reliably
 ARG MAVEN_BASE=https://repo1.maven.org/maven2
-RUN set -euo pipefail; \
+RUN set -eu; \
     cd /opt/spark/jars; \
     for url in \
       "${MAVEN_BASE}/org/apache/spark/spark-sql-kafka-0-10_2.12/3.5.1/spark-sql-kafka-0-10_2.12-3.5.1.jar" \
@@ -19,6 +19,10 @@ RUN set -euo pipefail; \
     do \
       curl -fSL -O "$url"; \
     done
+
+# apache/spark:3.5.1-python3 ships Python 3.8; pin clickhouse-connect<0.8 for Py3.8 compatibility
+RUN pip install --no-cache-dir "clickhouse-connect==0.7.19" && \
+    python3 -c "import clickhouse_connect, boto3, yaml; print('spark-python-deps-ok')"
 
 COPY config /opt/app/config
 COPY common /opt/app/common

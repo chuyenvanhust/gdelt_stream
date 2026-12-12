@@ -7,13 +7,15 @@ import argparse, concurrent.futures as cf, hashlib, json, re, time
 from datetime import datetime, timezone
 import requests
 from common.config import load, env
-from common.s3 import s3, exists
+from common.s3 import s3, exists, ensure_bucket, parse_utc_iso
 
 PAT = {"export": r"\.export\.CSV\.zip$", "mentions": r"\.mentions\.CSV\.zip$", "gkg": r"\.gkg\.csv\.zip$"}
 
 
 def list_files(base: str, kinds, start: datetime, end: datetime):
-    txt = requests.get(f"{base}/masterfilelist.txt", timeout=120).text
+    resp = requests.get(f"{base}/masterfilelist.txt", timeout=120)
+    resp.raise_for_status()
+    txt = resp.text
     for line in txt.splitlines():
         parts = line.split()
         if len(parts) != 3:
@@ -57,9 +59,9 @@ def main():
     ap.add_argument("--end", required=True)
     a = ap.parse_args()
     cfg = load()["ingestion"]
-    parse = lambda s: datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
     bucket, c = env("S3_BUCKET", "gdelt"), s3()
-    files = list(list_files(cfg["gdelt_base_url"], cfg["kinds"], parse(a.start), parse(a.end)))
+    ensure_bucket(c, bucket)
+    files = list(list_files(cfg["gdelt_base_url"], cfg["kinds"], parse_utc_iso(a.start), parse_utc_iso(a.end)))
     print(f"{len(files)} files in range")
     results = {"downloaded": 0, "skipped": 0, "failed": []}
     with cf.ThreadPoolExecutor(cfg["download_workers"]) as ex:     # TODO(tune): download_workers

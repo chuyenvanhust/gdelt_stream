@@ -67,11 +67,26 @@ export interface BudgetSummary {
 }
 
 /**
+ * Parse Date or ISO/ClickHouse timestamp string as UTC (treats bare "YYYY-MM-DD HH:mm:ss" as UTC).
+ */
+function parseUtcDate(ts: Date | string): Date {
+  if (ts instanceof Date) return ts;
+  const trimmed = ts.trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)) {
+    return new Date(`${trimmed.replace(' ', 'T')}Z`);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)) {
+    return new Date(`${trimmed}Z`);
+  }
+  return new Date(trimmed);
+}
+
+/**
  * Week-position slot (Monday = 0, UTC) on an N-minute grid (default 15m -> 0..671).
  * Matches streaming/transforms.py:slot_expr and ClickHouse MATERIALIZED column.
  */
 export function slotForUtc(ts: Date | string, slotMinutes = 15): number {
-  const d = typeof ts === 'string' ? new Date(ts) : ts;
+  const d = parseUtcDate(ts);
   const mondayZeroDow = (d.getUTCDay() + 6) % 7;
   const perHour = Math.floor(60 / slotMinutes);
   return mondayZeroDow * 24 * perHour + d.getUTCHours() * perHour + Math.floor(d.getUTCMinutes() / slotMinutes);

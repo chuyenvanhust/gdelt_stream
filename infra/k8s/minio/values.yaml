@@ -1,5 +1,5 @@
 mode: standalone
 existingSecret: gdelt-minio-secret
-persistence: {size: 200Gi}
+persistence: {size: 40Gi}          # Aligned with lab PVC total (MinIO 40Gi + Kafka 20Gi + ClickHouse 20Gi = 80Gi)
 resources: {requests: {cpu: 500m, memory: 2Gi}}       # TODO(tune): keep == profile.allocation.minio
 buckets: [{name: gdelt, policy: none, purge: false}]

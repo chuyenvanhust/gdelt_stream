@@ -1,28 +1,32 @@
-# Strimzi KRaft cluster. TODO(tune): brokers, resources, JVM heap, log segment/retention.
-apiVersion: kafka.strimzi.io/v1beta2
+# Strimzi KRaft cluster (v1 API for Strimzi 1.x / Kubernetes 1.32-1.37).
+# TODO(tune): brokers, resources, JVM heap, log segment/retention.
+apiVersion: kafka.strimzi.io/v1
 kind: KafkaNodePool
 metadata: {name: broker, namespace: gdelt, labels: {strimzi.io/cluster: gdelt-kafka}}
 spec:
   replicas: 1                      # TODO(decision): 3 for the Kafka-failure scenario (replication.factor=3, min.isr=2)
   roles: [controller, broker]
-  storage: {type: jbod, volumes: [{id: 0, type: persistent-claim, size: 50Gi, deleteClaim: false}]}
+  storage:
+    type: jbod
+    volumes:
+      - {id: 0, type: persistent-claim, size: 20Gi, deleteClaim: false, kraftMetadata: shared}
   resources:
-    requests: {cpu: "1500m", memory: 4Gi}     # TODO(tune): keep == profile.allocation.kafka
-    limits:   {cpu: "2", memory: 4Gi}
-  jvmOptions: {"-Xms": 2g, "-Xmx": 2g}        # TODO(tune)
+    requests: {cpu: "500m", memory: 1Gi}     # tuned for single-node local K8s (raise for medium/exp3)
+    limits:   {cpu: "1500m", memory: 1536Mi}
+  jvmOptions: {"-Xms": 512m, "-Xmx": 768m}   # TODO(tune)
 ---
-apiVersion: kafka.strimzi.io/v1beta2
+apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
   name: gdelt-kafka
   namespace: gdelt
-  annotations: {strimzi.io/node-pools: enabled, strimzi.io/kraft: enabled}
 spec:
   kafka:
-    version: 3.7.0                  # TODO(impl): match operator-supported version
     listeners: [{name: plain, port: 9092, type: internal, tls: false}]
     config:
       offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
       default.replication.factor: 1
       min.insync.replicas: 1
       num.network.threads: 3        # TODO(tune)

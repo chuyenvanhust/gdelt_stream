@@ -35,13 +35,22 @@ export const RollingChart: React.FC<RollingChartProps> = ({ series, windowLen })
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(yMax * f));
   const active = hoverIdx !== null ? series[hoverIdx] : series[series.length - 1];
 
-  const formatTime = (iso: string) => {
-    const d = new Date(iso);
+  const formatTime = (iso?: string) => {
+    if (!iso) return '--:--';
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(iso)
+      ? `${iso.replace(' ', 'T')}Z`
+      : iso;
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) return '--:--';
     if (windowLen === '24h') {
       return d.toISOString().slice(5, 10);
     }
     return d.toISOString().slice(11, 16);
   };
+
+  const activeEvents = Number.isFinite(Number(active?.events)) ? Number(active.events) : 0;
+  const activeMentions = Number.isFinite(Number(active?.mentions)) ? Number(active.mentions) : 0;
+  const activeTone = Number.isFinite(Number(active?.avg_tone)) ? Number(active.avg_tone) : 0;
 
   return (
     <div>
@@ -53,13 +62,13 @@ export const RollingChart: React.FC<RollingChartProps> = ({ series, windowLen })
           </p>
         </div>
         <div className="flex items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
-          <span>{formatTime(active.window_start)} UTC</span>
+          <span>{formatTime(active?.window_start)} UTC</span>
           <span aria-hidden="true" className="text-slate-300">·</span>
-          <span className="text-slate-900 font-medium">{active.events.toLocaleString()} events</span>
+          <span className="text-slate-900 font-medium">{activeEvents.toLocaleString()} events</span>
           <span aria-hidden="true" className="text-slate-300">·</span>
-          <span>{active.mentions.toLocaleString()} mentions</span>
+          <span>{activeMentions.toLocaleString()} mentions</span>
           <span aria-hidden="true" className="text-slate-300">·</span>
-          <span>tone {active.avg_tone >= 0 ? `+${active.avg_tone}` : active.avg_tone}</span>
+          <span>tone {activeTone >= 0 ? `+${activeTone.toFixed(2)}` : activeTone.toFixed(2)}</span>
         </div>
       </div>
 
@@ -104,7 +113,7 @@ export const RollingChart: React.FC<RollingChartProps> = ({ series, windowLen })
             const isHovered = hoverIdx === i || (hoverIdx === null && i === series.length - 1);
             const showLabel = i === 0 || i === series.length - 1 || i % Math.max(1, Math.floor(series.length / 5)) === 0;
             return (
-              <g key={p.window_start}>
+              <g key={`${p.window_start || 'pt'}-${i}`}>
                 {isHovered && (
                   <line x1={x} y1={pad.top} x2={x} y2={pad.top + innerH} stroke="#94A3B8" strokeDasharray="3 3" strokeWidth="1" />
                 )}

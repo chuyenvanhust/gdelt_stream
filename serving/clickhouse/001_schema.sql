@@ -52,3 +52,10 @@ CREATE TABLE IF NOT EXISTS gdelt.ops_canary (        -- observability/latency_pr
 CREATE TABLE IF NOT EXISTS gdelt.ops_chaos (         -- chaos/*.sh writes events here via chaos/log_event.py
   ts DateTime64(3,'UTC') DEFAULT now64(3), run_id String, action String, target String
 ) ENGINE = MergeTree ORDER BY (run_id, ts);
+
+CREATE TABLE IF NOT EXISTS gdelt.ops_replay_clock (  -- ingestion/replay_producer.py latest emitted event-time
+  run_id String,
+  event_ts DateTime('UTC'),
+  updated_at DateTime64(3,'UTC') DEFAULT now64(3)
+) ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY run_id;

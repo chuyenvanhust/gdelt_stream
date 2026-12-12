@@ -1,5 +1,7 @@
 """SparkSession factory shared by all jobs (Iceberg + S3A + RocksDB state + metrics)."""
+from __future__ import annotations
 import os
+from pyspark import SparkConf
 from pyspark.sql import SparkSession
 from common.config import load
 
@@ -17,11 +19,10 @@ def build_spark(app: str, extra: dict | None = None) -> SparkSession:
     }
     conf = {
         "spark.sql.session.timeZone": "UTC",                  # slot math must match ClickHouse (UTC)
-        "spark.sql.shuffle.partitions": str(cfg["spark"]["shuffle_partitions"]),
         "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
-        f"spark.sql.catalog.gdelt": "org.apache.iceberg.spark.SparkCatalog",
-        # TODO(decision): Hadoop catalog on S3 has no atomic rename -> OK for lab w/ single writer per table;
-        #   switch to JDBC/REST catalog (Postgres/Nessie) if concurrent writers are needed. Document in ADR-0003.
+        "spark.sql.catalog.gdelt": "org.apache.iceberg.spark.SparkCatalog",
+        # Hadoop catalog on S3A is safe because each Gold window writes to its own Iceberg table
+        # (gdelt.gold.event_windows_{15m,1h,24h}) -> single writer per table (ADR-0003).
         "spark.sql.catalog.gdelt.type": "hadoop",
         "spark.sql.catalog.gdelt.warehouse": cfg["storage"]["warehouse"],
         "spark.sql.streaming.metricsEnabled": "true",
@@ -36,8 +37,15 @@ def build_spark(app: str, extra: dict | None = None) -> SparkSession:
         "spark.metrics.conf.*.sink.prometheusServlet.class": "org.apache.spark.metrics.sink.PrometheusServlet",
         "spark.metrics.conf.*.sink.prometheusServlet.path": "/metrics/prometheus",
         **s3,
-        **(extra or {}),
     }
+    # Respect shuffle partitions passed via SHUFFLE_PARTITIONS env or spark-submit/SparkApplication conf
+    env_shuffle = os.environ.get("SHUFFLE_PARTITIONS")
+    if env_shuffle:
+        conf["spark.sql.shuffle.partitions"] = str(env_shuffle)
+    elif not SparkConf().contains("spark.sql.shuffle.partitions"):
+        conf["spark.sql.shuffle.partitions"] = str(cfg["spark"]["shuffle_partitions"])
+    if extra:
+        conf.update(extra)
     b = SparkSession.builder.appName(app)
     for k, v in conf.items():
         b = b.config(k, v)

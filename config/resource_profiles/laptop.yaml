@@ -1,0 +1,35 @@
+# =====================================================================
+# Laptop / Docker Desktop K8s profile (12 vCPU, ~8-12 GiB RAM in WSL2).
+# - With 7.5 GiB WSL2 RAM: deploy core live pipeline via
+#     JOBS="silver gold_15m" PROFILE=laptop bash scripts/deploy_streaming.sh
+# - With 12+ GiB WSL2 RAM (.wslconfig): all 5 Spark jobs fit simultaneously.
+# =====================================================================
+cluster:
+  cpu: 12
+  mem_gb: 13
+  headroom_pct: 10
+
+allocation:
+  kafka:           {cpu: 0.5,  mem_gb: 1.0}
+  minio:           {cpu: 0.25, mem_gb: 0.5}
+  clickhouse:      {cpu: 0.5,  mem_gb: 1.0}
+  monitoring:      {cpu: 0.5,  mem_gb: 1.0}
+  serving_api:     {cpu: 0.15, mem_gb: 0.25}
+  replay_producer: {cpu: 0.25, mem_gb: 0.5}
+
+jobs:
+  bronze:
+    driver:   {cores: 0.5, mem_gb: 0.5}
+    executor: {instances: 1, cores: 0.5, mem_gb: 0.5,  overhead_gb: 0.25}
+  silver:
+    driver:   {cores: 0.5, mem_gb: 0.5}
+    executor: {instances: 1, cores: 0.5, mem_gb: 0.75, overhead_gb: 0.25}
+  gold_15m:
+    driver:   {cores: 0.5, mem_gb: 0.5}
+    executor: {instances: 1, cores: 0.5, mem_gb: 0.75, overhead_gb: 0.25}
+  gold_1h:
+    driver:   {cores: 0.5, mem_gb: 0.5}
+    executor: {instances: 1, cores: 0.5, mem_gb: 0.5,  overhead_gb: 0.25}
+  gold_24h:
+    driver:   {cores: 0.5, mem_gb: 0.5}
+    executor: {instances: 1, cores: 0.5, mem_gb: 0.75, overhead_gb: 0.25}

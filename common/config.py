@@ -1,6 +1,7 @@
 """Config loader: pipeline.yaml + optional override file + env overrides.
 Env override format:  PIPELINE__spark__silver__trigger="5 seconds"
 """
+from __future__ import annotations
 import copy, os
 from pathlib import Path
 import yaml

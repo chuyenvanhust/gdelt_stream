@@ -10,15 +10,30 @@ IMAGE = os.environ.get("SPARK_IMAGE", "gdelt/spark:dev")           # TODO(impl):
 SPARK_VERSION = "3.5.1"
 
 
+def _fmt_mem(gb: float) -> str:
+    if float(gb).is_integer():
+        return f"{int(gb)}g"
+    return f"{int(round(gb * 1024))}m"
+
+
+def _core_spec(cores: float) -> dict:
+    spec: dict = {"cores": max(1, int(cores))}
+    if cores < 1:
+        spec["coreRequest"] = f"{int(round(cores * 1000))}m"
+    return spec
+
+
 def render(job: str, profile_file: str) -> dict:
     prof = yaml.safe_load(Path(profile_file).read_text())
     r = prof["jobs"][job]
     main = {"bronze": "streaming/bronze_job.py", "silver": "streaming/silver_job.py"}.get(job, "streaming/gold_job.py")
     args = ["--window", job.split("_", 1)[1]] if job.startswith("gold_") else []
     ex, dr = r["executor"], r["driver"]
+    shuffle_parts = str(os.environ.get("SHUFFLE_PARTITIONS", max(4, int(round(ex["instances"] * max(1, ex["cores"]) * 3)))))
     extra_env = [
         {"name": "RUN_ID", "value": os.environ.get("RUN_ID", "dev")},
         {"name": "PYTHONPATH", "value": "/opt/app"},
+        {"name": "SHUFFLE_PARTITIONS", "value": shuffle_parts},
     ]
     for k, v in sorted(os.environ.items()):
         if k.startswith("PIPELINE__") or k in ("PIPELINE_CONFIG", "PIPELINE_OVERRIDES"):
@@ -27,7 +42,7 @@ def render(job: str, profile_file: str) -> dict:
     spark_conf = {
         "spark.executor.memoryOverhead": f"{int(ex['overhead_gb'] * 1024)}m",
         "spark.kubernetes.executor.deleteOnTermination": "true",
-        "spark.sql.shuffle.partitions": str(os.environ.get("SHUFFLE_PARTITIONS", ex["instances"] * ex["cores"] * 3)),
+        "spark.sql.shuffle.partitions": shuffle_parts,
         "spark.task.maxFailures": "8",
         "spark.speculation": "false",
     }
@@ -50,10 +65,10 @@ def render(job: str, profile_file: str) -> dict:
             # self-heal after driver failure -> restore from checkpoint
             "restartPolicy": {"type": "Always", "onFailureRetryInterval": 10, "onSubmissionFailureRetryInterval": 20},
             "sparkConf": spark_conf,
-            "driver": {"cores": dr["cores"], "memory": f"{dr['mem_gb']}g", "serviceAccount": "spark",
+            "driver": {**_core_spec(dr["cores"]), "memory": _fmt_mem(dr["mem_gb"]), "serviceAccount": "spark",
                        "envFrom": [{"secretRef": {"name": "gdelt-secrets"}}],
                        "env": extra_env},
-            "executor": {"instances": ex["instances"], "cores": ex["cores"], "memory": f"{ex['mem_gb']}g",
+            "executor": {"instances": ex["instances"], **_core_spec(ex["cores"]), "memory": _fmt_mem(ex["mem_gb"]),
                          "envFrom": [{"secretRef": {"name": "gdelt-secrets"}}],
                          "env": extra_env},
         },

@@ -1,0 +1,83 @@
+# Standalone ClickHouse using official clickhouse/clickhouse-server image
+# (avoids Bitnami legacy registry pull errors).
+# Keeps service name `clickhouse` (ports 8123/9000) and label `app.kubernetes.io/name=clickhouse`
+# required by chaos/kill_clickhouse.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: clickhouse-data
+  namespace: gdelt
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clickhouse
+  namespace: gdelt
+  labels:
+    app: clickhouse
+    app.kubernetes.io/name: clickhouse
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app: clickhouse
+        app.kubernetes.io/name: clickhouse
+    spec:
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:24.8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8123}
+            - {name: native, containerPort: 9000}
+          env:
+            - name: CLICKHOUSE_USER
+              valueFrom:
+                secretKeyRef: {name: gdelt-secrets, key: CLICKHOUSE_USER}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: gdelt-secrets, key: CLICKHOUSE_PASSWORD}
+            - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
+              value: "1"
+            - name: CLICKHOUSE_DB
+              value: "gdelt"
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+          resources:
+            requests: {cpu: "500m", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /ping, port: 8123}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ping, port: 8123}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: clickhouse-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  namespace: gdelt
+  labels:
+    app: clickhouse
+    app.kubernetes.io/name: clickhouse
+spec:
+  selector:
+    app.kubernetes.io/name: clickhouse
+  ports:
+    - {name: http, port: 8123, targetPort: 8123}
+    - {name: native, port: 9000, targetPort: 9000}

@@ -10,4 +10,5 @@ extra_sweep:               # optional 2nd axis (state size ~ duration/slide)
   values: [5, 15, 60]
 warmup_s: 120
 measure_s: 600
+probe_canary: true
 metrics: [processed_rps, e2e_p50_ms, e2e_p95_ms, state_rows, state_bytes, trigger_ms_p95, cpu_cores, mem_gb]

@@ -2,13 +2,14 @@
 # Deploy all streaming jobs from PROFILE_FILE (default: config/resource_profiles/$PROFILE.yaml)
 set -euo pipefail
 NS=${NS:-gdelt}
+PYTHON=${PYTHON:-python3}
 PF=${PROFILE_FILE:-config/resource_profiles/${PROFILE:-small}.yaml}
 JOBS=${JOBS:-"bronze silver gold_15m gold_1h gold_24h"}
 WAIT_TIMEOUT=${WAIT_TIMEOUT:-180}
 
 for j in $JOBS; do
   kubectl -n "$NS" delete sparkapplication "gdelt-${j//_/-}" --ignore-not-found
-  python3 scripts/render_spark_app.py "$j" "$PF" | kubectl apply -f -
+  "$PYTHON" scripts/render_spark_app.py "$j" "$PF" | kubectl apply -f -
 done
 
 echo "Waiting for SparkApplication drivers to reach Running state (timeout=${WAIT_TIMEOUT}s)..."

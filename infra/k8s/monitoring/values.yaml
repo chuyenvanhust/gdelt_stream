@@ -1,10 +1,33 @@
 grafana:
   additionalDataSources:
-    - {name: ClickHouse, type: grafana-clickhouse-datasource, jsonData: {host: clickhouse.gdelt.svc, port: 9000, defaultDatabase: gdelt}}
+    - name: ClickHouse
+      type: grafana-clickhouse-datasource
+      jsonData:
+        host: clickhouse.gdelt.svc
+        port: 9000
+        defaultDatabase: gdelt
+        username: default          # Overridden from .env via scripts/bootstrap.sh
+      secureJsonData:
+        password: gdelt_ch_pass    # Overridden from .env via scripts/bootstrap.sh
   plugins: [grafana-clickhouse-datasource]
   sidecar: {dashboards: {enabled: true, label: grafana_dashboard}}
 prometheus:
   prometheusSpec:
     podMonitorSelectorNilUsesHelmValues: false
     serviceMonitorSelectorNilUsesHelmValues: false
-# TODO(impl): PodMonitor for Spark drivers/executors (port 4040 /metrics/prometheus), Kafka exporter, MinIO
+  additionalPodMonitors:
+    - name: gdelt-spark-metrics
+      namespaceSelector:
+        matchNames: [gdelt]
+      selector:
+        matchExpressions:
+          - key: spark-role
+            operator: In
+            values: [driver]
+      podMetricsEndpoints:
+        - targetPort: 4040
+          path: /metrics/prometheus
+          interval: 15s
+        - targetPort: 4040
+          path: /metrics/executors/prometheus
+          interval: 15s

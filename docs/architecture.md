@@ -26,7 +26,9 @@ flowchart LR
 | Hardware split | `config/resource_profiles/*.yaml` | Static manifests | Budget-checked (`scripts/check_budget.py`) allocation: lowest-latency share for `silver` + `gold_15m`, highest memory for `gold_24h` (`TUNING.md`) |
 
 ### Key Streaming Design Points
-- **Event time & watermark**: Event time is `DATEADDED` (UTC); watermarks (`30 minutes` default) bound state retention for both Silver deduplication and Gold sliding windows. Synthetic canaries and burst injections use `--follow-replay` so wall-clock timestamps never jump the watermark during historical replay.
+- **Event time & watermark**: Event time is `DATEADDED` (UTC); watermarks (`30 minutes` default) bound state retention for both Silver deduplication and Gold sliding windows. Synthetic canaries and burst injections use `--follow-replay` (reading `gdelt.ops_replay_clock` updated by `replay_producer`) so wall-clock timestamps never jump the watermark during historical replay.
+- **Topic / theme scope**: Ingestion targets the GDELT 2.0 `export` Events feed (61 columns); "top rising topics/themes" are modeled as `(country, event_root, event_code)` CAMEO tuples rather than ingesting the much heavier GKG feed, preserving lab resource budgets.
+- **Single-writer Iceberg Gold**: Each window job (`gold_15m`, `gold_1h`, `gold_24h`) merges into its own Iceberg table (`gdelt.gold.event_windows_{15m,1h,24h}`) to avoid HadoopCatalog S3A multi-writer contention while feeding the unified ClickHouse `gdelt.gold_event_windows` table.
 - **Silver source (`kafka` vs `bronze_iceberg`)**: Default `kafka` minimizes E2E latency by bypassing a bronze snapshot hop; `bronze_iceberg` is supported with `streaming-max-rows-per-micro-batch` for decoupled replay.
 - **DLQ isolation**: Invalid rows are routed by an independent streaming query without `event_ts` watermarking so rows with malformed/null `DATEADDED` never pollute the valid stream's watermark.
 - **Backpressure**: Bounded per micro-batch via `maxOffsetsPerTrigger` (Kafka sources) and `streaming-max-rows-per-micro-batch` (Iceberg sources).

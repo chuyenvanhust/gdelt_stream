@@ -1,8 +1,16 @@
 """StreamingQueryListener -> ClickHouse `ops_stream_progress` (input/processed rate, batch duration, state, Kafka lag).
 This is the main source for throughput / lag charts in experiments."""
-import json, os
+import json, math, os
 from pyspark.sql.streaming import StreamingQueryListener
 from common.clickhouse import client
+
+
+def _safe_float(v) -> float:
+    try:
+        f = float(v)
+        return f if math.isfinite(f) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def kafka_lag(src: dict) -> int:
@@ -36,11 +44,12 @@ class ProgressListener(StreamingQueryListener):
             if p.sources and "kafka" in (p.sources[0].description or "").lower():
                 lag = kafka_lag({"endOffset": p.sources[0].endOffset, "latestOffset": p.sources[0].latestOffset})
             self._c().insert("ops_stream_progress",
-                [[self.run_id, self.job, p.name or "", p.batchId, p.numInputRows, p.inputRowsPerSecond or 0.0,
-                  p.processedRowsPerSecond or 0.0, d.get("triggerExecution", 0), d.get("addBatch", 0),
+                [[self.run_id, self.job, p.name or "", p.batchId, p.numInputRows, _safe_float(p.inputRowsPerSecond),
+                  _safe_float(p.processedRowsPerSecond), d.get("triggerExecution", 0), d.get("addBatch", 0),
                   d.get("commitOffsets", 0) + d.get("walCommit", 0), sum(s.numRowsTotal for s in st),
                   sum(s.memoryUsedBytes for s in st), lag]],
                 column_names=["run_id", "job", "query", "batch_id", "input_rows", "input_rps", "processed_rps",
                               "trigger_ms", "add_batch_ms", "commit_ms", "state_rows", "state_bytes", "kafka_lag"])
-        except Exception as e:           # never break the stream because of metrics
+        except Exception as e:           # never break the stream because of metrics; reconnect next batch
+            self._ch = None
             print("listener error:", e)

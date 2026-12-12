@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
-    "test:ts": "tsx --test src/lib/analytics.test.ts"
+    "test:ts": "tsx --test src/lib/analytics.test.ts src/lib/pipelineTopology.test.ts"
   },
   "dependencies": {
     "express": "^4.21.2",
