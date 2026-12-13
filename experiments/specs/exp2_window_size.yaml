@@ -1,0 +1,14 @@
+# Brief: "compare short, medium, long windows; quantify latency/resource trade-off"
+name: exp2_window_size
+profile: laptop
+fixed: {replay_rate_eps: 500}
+sweep:
+  param: window            # which gold_<w> job is under test (others stopped)
+  values: ["15m", "1h", "24h"]
+extra_sweep:               # optional 2nd axis (state size ~ duration/slide)
+  param: slide_minutes
+  values: [5, 15, 60]
+warmup_s: 45
+measure_s: 120
+probe_canary: true
+metrics: [processed_rps, e2e_p50_ms, e2e_p95_ms, state_rows, state_bytes, trigger_ms_p95, cpu_cores, mem_gb]

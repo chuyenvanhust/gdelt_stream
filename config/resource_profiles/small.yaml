@@ -1,0 +1,35 @@
+# =====================================================================
+# Hardware split across pipeline components (single source of truth).
+# `make check-budget PROFILE=small` verifies the sum fits the cluster.
+# Spark executors are rendered from this file by scripts/render_spark_app.py
+# Keep infra/k8s/* resource requests in sync with `allocation` below.
+# =====================================================================
+cluster:                      # TODO(tune): PLACEHOLDER totals -> replace with REAL totals of your k8s nodes
+  cpu: 20
+  mem_gb: 48
+  headroom_pct: 20            # OS/kubelet/system pods
+
+allocation:                   # non-Spark components (cpu cores, mem GB total)
+  kafka:        {cpu: 1.5, mem_gb: 4}    # TODO(tune)
+  minio:        {cpu: 0.5, mem_gb: 2}    # TODO(tune)
+  clickhouse:   {cpu: 1.0, mem_gb: 4}    # TODO(tune)
+  monitoring:   {cpu: 0.5, mem_gb: 2}    # prometheus+grafana
+  serving_api:  {cpu: 0.25, mem_gb: 0.5}
+  replay_producer: {cpu: 0.5, mem_gb: 1}
+
+jobs:                         # Spark streaming apps; memory in GB, incl. overhead
+  bronze:
+    driver:   {cores: 1, mem_gb: 1}
+    executor: {instances: 1, cores: 1, mem_gb: 2, overhead_gb: 0.5}   # TODO(tune)
+  silver:
+    driver:   {cores: 1, mem_gb: 1}
+    executor: {instances: 1, cores: 1, mem_gb: 2, overhead_gb: 0.5}   # TODO(tune): dedup state -> memory
+  gold_15m:
+    driver:   {cores: 1, mem_gb: 1}
+    executor: {instances: 1, cores: 1, mem_gb: 2, overhead_gb: 0.5}   # TODO(tune)
+  gold_1h:
+    driver:   {cores: 1, mem_gb: 1}
+    executor: {instances: 1, cores: 1, mem_gb: 2, overhead_gb: 0.5}   # TODO(tune)
+  gold_24h:
+    driver:   {cores: 1, mem_gb: 1}
+    executor: {instances: 1, cores: 1, mem_gb: 3, overhead_gb: 0.5}   # TODO(tune): biggest state

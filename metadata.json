@@ -1,0 +1,5 @@
+{
+  "name": "GDELT Streaming Analytics Platform",
+  "description": "Interactive console and serving API for the GDELT 2.0 streaming analytics platform, burst detection, K8s resource budgeting, and architecture ADRs.",
+  "requestFramePermissions": []
+}

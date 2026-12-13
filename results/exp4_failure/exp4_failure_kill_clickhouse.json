@@ -1,0 +1,61 @@
+{
+  "run_id": "exp4_failure_kill_clickhouse",
+  "scenario": {
+    "id": "kill_clickhouse",
+    "action": "kill_clickhouse",
+    "target": 0
+  },
+  "t_kill": 1797162897.1600301,
+  "recovery": {
+    "target_scope": "gold_*",
+    "time_to_first_batch_s": null,
+    "time_to_catch_up_s": null,
+    "lag_peak": null
+  },
+  "verify": {
+    "run_id": null,
+    "offset_gaps(loss)": 0,
+    "bronze_dup_offsets": 0,
+    "silver_dup_ids": 0,
+    "silver_valid_dedup_dropped": 0,
+    "true_unaccounted_bronze_offsets": 0,
+    "unaccounted_bronze_offsets": 0,
+    "gold_dup_keys": 0,
+    "gold_dup_keys_by_window": {
+      "15m": 0,
+      "1h": 0,
+      "24h": 0
+    },
+    "clickhouse_cross_check": {
+      "15m": {
+        "iceberg_rows": 23817,
+        "clickhouse_rows": 23817,
+        "row_diff": 0,
+        "iceberg_events": 65694,
+        "clickhouse_events": 65694,
+        "event_diff": 0
+      },
+      "1h": {
+        "iceberg_rows": 0,
+        "clickhouse_rows": 0,
+        "row_diff": 0,
+        "iceberg_events": 0,
+        "clickhouse_events": 0,
+        "event_diff": 0
+      },
+      "24h": {
+        "iceberg_rows": 0,
+        "clickhouse_rows": 0,
+        "row_diff": 0,
+        "iceberg_events": 0,
+        "clickhouse_events": 0,
+        "event_diff": 0
+      }
+    }
+  },
+  "stream_vs_batch_15m": {
+    "exit_code": 0,
+    "stdout": " INFO ShutdownHookManager: Deleting directory /tmp/spark-debae4ae-b60a-4c4b-9b1f-78d8c71a2913\n26/12/13 11:59:00 INFO MetricsSystemImpl: Stopping s3a-file-system metrics system...\n26/12/13 11:59:00 INFO MetricsSystemImpl: s3a-file-system metrics system stopped.\n26/12/13 11:59:00 INFO MetricsSystemImpl: s3a-file-system metrics system shutdown complete.\n[cluster] OK: gdelt-verify-batch-15m succeeded.",
+    "stderr": ""
+  }
+}

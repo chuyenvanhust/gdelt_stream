@@ -1,0 +1,61 @@
+{
+  "run_id": "exp4_failure_kill_executor_gold15",
+  "scenario": {
+    "id": "kill_executor_gold15",
+    "action": "kill_executor",
+    "target": "gold_15m"
+  },
+  "t_kill": 1797154324.2270775,
+  "recovery": {
+    "target_scope": "gold_15m",
+    "time_to_first_batch_s": null,
+    "time_to_catch_up_s": null,
+    "lag_peak": null
+  },
+  "verify": {
+    "run_id": null,
+    "offset_gaps(loss)": 0,
+    "bronze_dup_offsets": 0,
+    "silver_dup_ids": 0,
+    "silver_valid_dedup_dropped": 0,
+    "true_unaccounted_bronze_offsets": 0,
+    "unaccounted_bronze_offsets": 0,
+    "gold_dup_keys": 0,
+    "gold_dup_keys_by_window": {
+      "15m": 0,
+      "1h": 0,
+      "24h": 0
+    },
+    "clickhouse_cross_check": {
+      "15m": {
+        "iceberg_rows": 33573,
+        "clickhouse_rows": 33573,
+        "row_diff": 0,
+        "iceberg_events": 88854,
+        "clickhouse_events": 88854,
+        "event_diff": 0
+      },
+      "1h": {
+        "iceberg_rows": 0,
+        "clickhouse_rows": 0,
+        "row_diff": 0,
+        "iceberg_events": 0,
+        "clickhouse_events": 0,
+        "event_diff": 0
+      },
+      "24h": {
+        "iceberg_rows": 0,
+        "clickhouse_rows": 0,
+        "row_diff": 0,
+        "iceberg_events": 0,
+        "clickhouse_events": 0,
+        "event_diff": 0
+      }
+    }
+  },
+  "stream_vs_batch_15m": {
+    "exit_code": 0,
+    "stdout": " /tmp/spark-404949a2-4dec-482f-95fd-7e44c0bb5fab/pyspark-57858046-f90a-4a86-b4e5-bbd369167c0d\n26/12/13 09:36:18 INFO MetricsSystemImpl: Stopping s3a-file-system metrics system...\n26/12/13 09:36:18 INFO MetricsSystemImpl: s3a-file-system metrics system stopped.\n26/12/13 09:36:18 INFO MetricsSystemImpl: s3a-file-system metrics system shutdown complete.\n[cluster] OK: gdelt-verify-batch-15m succeeded.",
+    "stderr": ""
+  }
+}

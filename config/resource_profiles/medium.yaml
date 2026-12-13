@@ -1,0 +1,76 @@
+# =====================================================================
+# Hardware split across pipeline components (single source of truth).
+# `make check-budget PROFILE=small` verifies the sum fits the cluster.
+# Spark executors are rendered from this file by scripts/render_spark_app.py
+# Keep infra/k8s/* resource requests in sync with `allocation` below.
+# =====================================================================
+# medium profile: starting point, TODO(tune)
+cluster:
+  cpu: 32
+  mem_gb: 112
+  headroom_pct: 20
+allocation:
+  kafka:
+    cpu: 3.0
+    mem_gb: 8
+  minio:
+    cpu: 1.0
+    mem_gb: 4
+  clickhouse:
+    cpu: 2.0
+    mem_gb: 8
+  monitoring:
+    cpu: 1.0
+    mem_gb: 4
+  serving_api:
+    cpu: 0.5
+    mem_gb: 1.0
+  replay_producer:
+    cpu: 1.0
+    mem_gb: 2
+jobs:
+  bronze:
+    driver:
+      cores: 1
+      mem_gb: 1
+    executor:
+      instances: 2
+      cores: 1
+      mem_gb: 4
+      overhead_gb: 0.5
+  silver:
+    driver:
+      cores: 1
+      mem_gb: 1
+    executor:
+      instances: 2
+      cores: 1
+      mem_gb: 4
+      overhead_gb: 0.5
+  gold_15m:
+    driver:
+      cores: 1
+      mem_gb: 1
+    executor:
+      instances: 2
+      cores: 1
+      mem_gb: 4
+      overhead_gb: 0.5
+  gold_1h:
+    driver:
+      cores: 1
+      mem_gb: 1
+    executor:
+      instances: 2
+      cores: 1
+      mem_gb: 4
+      overhead_gb: 0.5
+  gold_24h:
+    driver:
+      cores: 1
+      mem_gb: 1
+    executor:
+      instances: 2
+      cores: 1
+      mem_gb: 6
+      overhead_gb: 0.5

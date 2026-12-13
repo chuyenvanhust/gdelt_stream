@@ -1,0 +1,138 @@
+{
+ "title": "Streaming ops & experiments",
+ "uid": "stream_ops",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "refresh": "10s",
+ "panels": [
+  {
+   "id": 1,
+   "title": "Input vs processed rows/s",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, job, input_rps, processed_rps FROM gdelt.ops_stream_progress WHERE ts>=now()-INTERVAL 1 HOUR ORDER BY ts",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Kafka lag",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, job, kafka_lag FROM gdelt.ops_stream_progress WHERE ts>=now()-INTERVAL 1 HOUR ORDER BY ts",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Batch duration (ms)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, job, trigger_ms FROM gdelt.ops_stream_progress WHERE ts>=now()-INTERVAL 1 HOUR ORDER BY ts",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "E2E latency canary (ms)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, e2e_ms FROM gdelt.ops_canary WHERE ts>=now()-INTERVAL 1 HOUR ORDER BY ts",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "State size",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, job, state_bytes FROM gdelt.ops_stream_progress WHERE ts>=now()-INTERVAL 1 HOUR ORDER BY ts",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "Chaos events",
+   "type": "table",
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-clickhouse-datasource"
+   },
+   "targets": [
+    {
+     "rawSql": "SELECT ts AS time, action, target FROM gdelt.ops_chaos ORDER BY ts DESC LIMIT 50",
+     "format": 1,
+     "refId": "A"
+    }
+   ]
+  }
+ ]
+}
