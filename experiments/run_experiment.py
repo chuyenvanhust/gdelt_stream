@@ -77,6 +77,9 @@ def patch_profile(profile: str, spec: dict, value, out: Path, sweep_cfg: dict | 
     extra_env: dict[str, str] = {}
 
     if k == "executors_per_job":
+        if spec.get("jobs"):
+            jobs = [j for j in spec["jobs"] if j in p["jobs"]]
+            p["jobs"] = {j: p["jobs"][j] for j in jobs}
         scale_jobs = sw.get("scale_jobs")
         if scale_jobs:
             for jname, jcfg in p["jobs"].items():
@@ -151,6 +154,8 @@ def run_one(spec: dict, value, idx: int, sweep_cfg: dict | None = None):
         probe_args = [
             "python", "-u", "-m", "observability.latency_probe",
             "--window", probe_win,
+            "--interval", str(spec.get("probe_interval_s", 15)),
+            "--timeout", str(spec.get("probe_timeout_s", 60)),
             "--duration", str(spec["warmup_s"] + spec["measure_s"]),
         ]
         if in_cluster_load:

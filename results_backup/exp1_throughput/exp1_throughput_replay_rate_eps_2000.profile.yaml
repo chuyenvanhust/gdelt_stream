@@ -1,0 +1,42 @@
+cluster:
+  cpu: 12
+  mem_gb: 13
+  headroom_pct: 10
+allocation:
+  kafka:
+    cpu: 0.5
+    mem_gb: 1.0
+  minio:
+    cpu: 0.25
+    mem_gb: 0.5
+  clickhouse:
+    cpu: 0.5
+    mem_gb: 1.0
+  monitoring:
+    cpu: 0.5
+    mem_gb: 1.0
+  serving_api:
+    cpu: 0.15
+    mem_gb: 0.25
+  replay_producer:
+    cpu: 0.25
+    mem_gb: 0.5
+jobs:
+  silver:
+    driver:
+      cores: 0.25
+      mem_gb: 0.5
+    executor:
+      instances: 1
+      cores: 0.25
+      mem_gb: 0.5
+      overhead_gb: 0.25
+  gold_15m:
+    driver:
+      cores: 0.25
+      mem_gb: 0.5
+    executor:
+      instances: 1
+      cores: 0.25
+      mem_gb: 0.5
+      overhead_gb: 0.25

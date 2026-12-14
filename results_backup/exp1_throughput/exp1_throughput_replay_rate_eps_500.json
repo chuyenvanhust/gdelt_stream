@@ -1,0 +1,33 @@
+{
+  "input_rps": 941.2578877732104,
+  "processed_rps": 6065.330481700708,
+  "kafka_lag_max": 0.0,
+  "trigger_ms_p95": 2897.3999999999996,
+  "state_rows": 13287.0,
+  "state_bytes": 8397216.0,
+  "kafka_lag_slope": 0.0,
+  "e2e_p50_ms": 160159.0,
+  "e2e_p95_ms": 160159.0,
+  "e2e_p99_ms": 160159.0,
+  "sink_p50_ms": null,
+  "sink_p95_ms": null,
+  "sink_max_ms": 0.0,
+  "cpu_cores": 1.5859839553537332,
+  "mem_gb": 3.906522112,
+  "per_job": {
+    "silver": {
+      "input_rps": 941.2578877732104,
+      "processed_rps": 6065.330481700708,
+      "kafka_lag_max": 0.0,
+      "trigger_ms_p95": 2897.3999999999996,
+      "state_rows": 13287.0,
+      "state_bytes": 8397216.0
+    }
+  },
+  "run_id": "exp1_throughput_replay_rate_eps_500",
+  "param": "replay_rate_eps",
+  "value": 500,
+  "t_start": 1797157540.6748188,
+  "t_end": 1797157660.6753416,
+  "replay_rate": 500
+}

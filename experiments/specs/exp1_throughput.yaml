@@ -5,9 +5,11 @@ jobs: [silver, gold_15m]
 sweep:                          # one run per value
   param: replay_rate_eps
   values: [200, 500, 1000, 2000, 4000]
-warmup_s: 45
+warmup_s: 75
 measure_s: 120
 reset_state: true               # wipe checkpoints+tables between runs (scripts/reset_state.sh)
 probe_canary: true
+probe_interval_s: 15
+probe_timeout_s: 60
 metrics: [input_rps, processed_rps, kafka_lag_max, kafka_lag_slope, e2e_p50_ms, e2e_p95_ms, e2e_p99_ms, cpu_cores, mem_gb]
 sustainable_if: "kafka_lag_slope <= 0"     # falls behind when lag keeps growing

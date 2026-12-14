@@ -1,0 +1,17 @@
+{
+  "bucket": "gdelt",
+  "prefix": "raw/events/",
+  "total_files": 671,
+  "sampled_files": 50,
+  "total_zip_mb": 41.81,
+  "est_total_tsv_gb": 0.258,
+  "est_total_rows": 639758,
+  "rows_per_15m_file": 953.4,
+  "avg_tsv_bytes_per_row": 404.0,
+  "avg_zip_bytes_per_row": 64.3,
+  "daily_events_est": 91530,
+  "yearly_events_est": 33408538,
+  "live_rate_eps": 1.06,
+  "sampled_malformed_rows": 0,
+  "sampled_malformed_pct": 0.0
+}
